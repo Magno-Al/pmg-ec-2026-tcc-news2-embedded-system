@@ -96,7 +96,7 @@ as decisões estão em `../../docs/arquitetura.md`.
 | `src/domain/news2` | tabela e níveis de resposta do NEWS2 |
 | `src/domain/alarm` | `AlarmPolicy` (silenciamento, LED e buzzer) e a interface `AlarmIndicator` |
 | `src/domain/patient` | `PatientSession`: registros do plantão |
-| `src/domain/prediction` | leituras horárias, montagem das 21 features e as interfaces `DeteriorationPredictor` e `ForecastRepository` |
+| `src/domain/prediction` | leituras horárias e as interfaces `DeteriorationPredictor` e `ForecastRepository` |
 | `src/application/acquisition` | `PpgAcquisition`: leitura do sensor e cálculo, na thread própria |
 | `src/application/monitoring` | `PpgProcessor` (liga as peças do PPG), curvas da tela, `LiveSignalBuffer` e `VitalSignsMonitor` (estado ao vivo) |
 | `src/application/scoring` | `News2Assessment`: snapshot do NEWS2, alarme clínico e silenciamento |
@@ -106,7 +106,7 @@ as decisões estão em `../../docs/arquitetura.md`.
 | `src/application/formatting` | horários e durações em texto |
 | `src/infra/max30102` | MAX30102 por i2c-dev (implementa `PpgSensor`) e a fonte real do equipamento |
 | `src/infra/ds18b20` | `Ds18b20Thermometer` (1-Wire) |
-| `src/infra/prediction` | `XgboostJsonPredictor`: inferência do XGBoost em C++ |
+| `src/infra/prediction` | `PythonProcessPredictor`: roda o preditor Python num processo |
 | `src/infra/storage` | `SqliteForecastRepository`: plantão e horas da predição em SQLite |
 | `src/infra/trace` | traço de depuração da aquisição em CSV |
 | `src/infra/simulation` | fonte simulada para o PC e os sinais de partida do leito 14-B |
@@ -115,9 +115,9 @@ as decisões estão em `../../docs/arquitetura.md`.
 | `src/presentation/components` | itens C++ de desenho: curva, tendência, hachura, borda |
 | `src/presentation/formatting` | números por extenso |
 | `qml`, `fonts` | telas e fontes da interface (presentation) |
-| `model` | o XGBoost exportado pelo `machine_learning`, embutido no executável |
-| `tests` | Qt Test de cada camada; `tests/data`, valores de referência da predição |
-| `tools` | exportação do `PpgProcessor` para a validação e geração dos dados de teste da predição |
+| `prediction` | o preditor do `machine_learning` (Python) e a entrada `predict_shift.py` |
+| `tests` | Qt Test de cada camada |
+| `tools` | exportação do `PpgProcessor` para a validação nas bases públicas |
 
 ## Plantão
 
@@ -128,26 +128,29 @@ paciente — inclusive PA/O₂ registrada — para o próximo começar do zero.
 
 ## Predição de deterioração
 
-O modelo é o XGBoost do `machine_learning` (`model/`): probabilidade de o NEWS2 chegar a 5 ou
-mais em alguma das próximas 6 h. O app faz a inferência em C++ (`XgboostJsonPredictor`), sem
-Python, com a mesma probabilidade do XGBoost 3.3.0 do treino (`tst_xgboostpredictor`, 1000
-vetores, diferença < 10⁻⁶).
+O modelo é o XGBoost do `machine_learning`: probabilidade de o NEWS2 chegar a 5 ou mais em
+alguma das próximas 6 h. O app não reimplementa o modelo: roda o próprio preditor Python
+(`prediction/edge/news2Predictor.py`, cópia sem alterações) num processo por execução, com
+`QProcess` (`PythonProcessPredictor`, ver `prediction/README.md`). O processo não bloqueia a
+tela: a resposta chega pelo laço de eventos.
 
 - **Horas:** contadas a partir do início do plantão. Cada hora fecha com a mediana de cada sinal
   vital medido nela, como as linhas do treino; a PA é a registrada na hora.
-- **Execução:** a cada hora fechada, com a hora atual e a anterior (21 features: valor, valor
-  1 h antes e variação de FR, SpO₂, PA, FC, temperatura, FiO₂ e NEWS2). A primeira sai 2 h
-  após o início, e só depois de a PA ter sido registrada ao menos uma vez.
-- **Valores ausentes:** como no treino, repetem o último valor conhecido; leitura fora da faixa
-  plausível do modelo conta como ausente (`PredictionFeatureBuilder`, conferido hora a hora com
-  o `news2Predictor.py` em `tst_predictionfeaturebuilder`).
-- **Alerta:** probabilidade a partir do limiar do `metadata.json` (0,459, escolhido para
-  revocação de 0,8 na validação).
+- **Execução:** a cada hora fechada, o app manda todas as horas do plantão ao preditor, que faz
+  o forward-fill e monta as features como no treino (`StreamingNews2Predictor`). A primeira
+  probabilidade sai 2 h após o início, e só depois de a PA ter sido registrada ao menos uma
+  vez; até lá, a tela mostra o que falta.
+- **Alerta:** o do preditor (limiar do `metadata.json`, 0,459, escolhido para revocação de 0,8
+  na validação).
 - **Persistência:** o início do plantão, as horas fechadas e as execuções ficam em
   `forecast.sqlite` (`/root/.local/share/monitor-news2` no equipamento;
   `MONITOR_NEWS2_DATA_DIR` troca a pasta). Se o equipamento reinicia no meio do plantão, ele é
   retomado e a predição continua da hora seguinte, sem esperar duas horas novas. Os demais
   registros do plantão (log, evolução, PA/O₂) não são gravados e recomeçam vazios.
+- **No PC:** o app usa `prediction/` do código-fonte e o `python3` do sistema, que precisa de
+  numpy, scipy e xgboost 3.3.0 (Python 3.12 ou mais novo). Sem eles, cada execução vira
+  "Predição falhou" no log. `MONITOR_NEWS2_PYTHON` e `MONITOR_NEWS2_PREDICTION_DIR` trocam o
+  interpretador e a pasta.
 
 Pendências da predição:
 
@@ -156,8 +159,8 @@ Pendências da predição:
   registro pedir o fluxo ou a FiO₂.
 - **Temperatura no NEWS2 do treino:** a feature `news2` do modelo pontua a temperatura diferente
   da tabela do Royal College of Physicians (≤ 35,0 °C vale 1, e não 3; 35,1–36,0 °C vale 0, e
-  não 1). O app reproduz a regra do treino só para montar as features; o NEWS2 da tela segue a
-  tabela oficial. A correção fica para o retreino.
+  não 1). O preditor do `machine_learning` usa a regra do treino; o NEWS2 da tela segue a tabela
+  oficial. A correção fica para o retreino.
 
 ## Para integrar o restante do hardware
 

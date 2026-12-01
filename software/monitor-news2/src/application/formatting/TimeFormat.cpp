@@ -30,7 +30,8 @@ QString hoursMinutesSeconds(qint64 epochMilliseconds)
 
 QString dayMonthHoursMinutes(qint64 epochMilliseconds)
 {
-    return QDateTime::fromMSecsSinceEpoch(epochMilliseconds).toString(QStringLiteral("dd/MM HH:mm"));
+    return QDateTime::fromMSecsSinceEpoch(epochMilliseconds)
+        .toString(QStringLiteral("dd/MM HH:mm"));
 }
 
 QString duration(qint64 milliseconds)

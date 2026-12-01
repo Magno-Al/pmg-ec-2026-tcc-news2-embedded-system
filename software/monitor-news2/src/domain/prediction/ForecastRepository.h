@@ -12,6 +12,7 @@ struct ForecastRun
     qint64 at = 0;
     // vazio quando a hora não teve os dados que o modelo exige
     std::optional<double> probability;
+    bool isAlert = false;
 };
 
 // O plantão em andamento, como gravado: o início, as horas já fechadas e as predições.

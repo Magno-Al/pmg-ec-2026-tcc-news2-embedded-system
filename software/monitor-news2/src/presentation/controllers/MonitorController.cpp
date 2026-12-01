@@ -836,10 +836,10 @@ void MonitorController::refreshPredictionView()
             {"headline", QStringLiteral("INDISPONÍVEL")},
             {"isSlowBlinkOn", true},
             {"title", QStringLiteral("Predição 6 h")},
-            {"nextRunText", QStringLiteral("Modelo de predição não carregado")},
+            {"nextRunText", QStringLiteral("Predição desligada nesta compilação")},
             {"progress", 0.0},
-            {"lastResultText", QStringLiteral("Veja o log do equipamento")},
-            {"timing", QStringLiteral("modelo de predição não carregado")}
+            {"lastResultText", QStringLiteral("Sem modelo de predição")},
+            {"timing", QStringLiteral("predição desligada")}
         };
         return;
     }
@@ -847,7 +847,7 @@ void MonitorController::refreshPredictionView()
     const std::optional<DeteriorationForecast::Run>& lastRun = forecast.lastRun();
     const std::optional<double> probability = lastRun ? lastRun->probability : std::nullopt;
     const bool isCollecting = !probability;
-    const bool isPositive = probability && forecast.isAlert(*probability);
+    const bool isPositive = probability && lastRun->isAlert;
     const qint64 nextRunAt = forecast.nextRunAt();
     const qint64 runPeriod = DeteriorationForecast::HourMilliseconds;
     const qint64 sinceHourStart = m_now - (nextRunAt - runPeriod);
@@ -912,7 +912,16 @@ void MonitorController::refreshPredictionView()
     }
 
     QString lastResult = QStringLiteral("Nenhuma execução ainda");
-    if(lastRun && probability)
+    if(forecast.isPredicting())
+    {
+        lastResult = QStringLiteral("Calculando a predição…");
+    }
+    else if(lastRun && !lastRun->error.isEmpty())
+    {
+        lastResult = QStringLiteral("Última execução %1 · falhou")
+            .arg(TimeFormat::hoursMinutes(lastRun->at));
+    }
+    else if(lastRun && probability)
     {
         lastResult = QStringLiteral("Última execução %1 · %2% · %3")
             .arg(TimeFormat::hoursMinutes(lastRun->at))

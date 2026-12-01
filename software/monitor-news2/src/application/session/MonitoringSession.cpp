@@ -75,16 +75,22 @@ void MonitoringSession::tick(qint64 now)
     {
         return;
     }
-    for(const DeteriorationForecast::Run& run : m_forecast.update(now))
+    m_forecast.update(now);
+    for(const DeteriorationForecast::Run& run : m_forecast.takeCompletedRuns())
     {
+        if(!run.error.isEmpty())
+        {
+            m_shift.addEvent(now, QStringLiteral("Predição falhou: %1").arg(run.error),
+                             EventKind::Technical);
+            continue;
+        }
         if(run.probability)
         {
             const int percent = int(std::lround(*run.probability * 100.0));
             m_shift.addEvent(
-                run.at,
-                m_forecast.isAlert(*run.probability)
-                    ? QStringLiteral("Predição 6 h: risco de piora (%1%)").arg(percent)
-                    : QStringLiteral("Predição 6 h: sem alerta (%1%)").arg(percent),
+                now,
+                run.isAlert ? QStringLiteral("Predição 6 h: risco de piora (%1%)").arg(percent)
+                            : QStringLiteral("Predição 6 h: sem alerta (%1%)").arg(percent),
                 EventKind::Prediction
             );
         }

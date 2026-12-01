@@ -1,7 +1,7 @@
 #include "application/prediction/DeteriorationForecast.h"
 #include "application/session/MonitoringSession.h"
 #include "infra/alarm/ConsoleAlarmIndicator.h"
-#include "infra/prediction/XgboostJsonPredictor.h"
+#include "infra/prediction/PythonProcessPredictor.h"
 #include "infra/simulation/MockScenario.h"
 #include "infra/simulation/MockVitalSignsSource.h"
 #include "infra/storage/SqliteForecastRepository.h"
@@ -18,6 +18,7 @@
 #include <QDateTime>
 #include <QDir>
 #include <QDirIterator>
+#include <QFileInfo>
 #include <QFontDatabase>
 #include <QGuiApplication>
 #include <QQmlApplicationEngine>
@@ -35,7 +36,8 @@ int terminationPipe[2] = {-1, -1};
 int screenshotPipe[2] = {-1, -1};
 
 // Só funções async-signal-safe aqui: o aviso vai por um pipe e o Qt encerra o laço de eventos
-// normalmente, o que roda os destrutores — inclusive o que desliga os LEDs do sensor. Sem isso, "killall monitor-news2" deixava o MAX30102 aceso.
+// normalmente, o que roda os destrutores — inclusive o que desliga os LEDs do sensor. Sem isso,
+// "killall monitor-news2" deixava o MAX30102 aceso.
 void onTerminationSignal(int)
 {
     const char signalled = 1;
@@ -66,29 +68,23 @@ void saveScreenshot(QQmlApplicationEngine& engine)
     }
 }
 
-// Modelo embutido no executável (model/, recurso :/model); MONITOR_NEWS2_MODEL_DIR troca por
-// outra pasta com xgb_news2.json e metadata.json sem recompilar.
-std::unique_ptr<XgboostJsonPredictor> loadPredictor()
+// Preditor do machine_learning em Python (prediction/predict_shift.py), um processo por
+// execução. MONITOR_NEWS2_PREDICTION_DIR troca a pasta do script e MONITOR_NEWS2_PYTHON, o
+// interpretador. Sem o script, a predição fica desligada.
+std::unique_ptr<PythonProcessPredictor> createPredictor()
 {
     const QString directory = qEnvironmentVariable(
-        "MONITOR_NEWS2_MODEL_DIR", QStringLiteral(":/model")
+        "MONITOR_NEWS2_PREDICTION_DIR", QStringLiteral(MONITOR_NEWS2_PREDICTION_DIR)
     );
-    QString error;
-    std::unique_ptr<XgboostJsonPredictor> predictor = XgboostJsonPredictor::load(
-        directory + QStringLiteral("/xgb_news2.json"),
-        directory + QStringLiteral("/metadata.json"),
-        error
-    );
-    if(predictor)
+    const QString script = QDir(directory).filePath(QStringLiteral("predict_shift.py"));
+    if(!QFileInfo::exists(script))
     {
-        qInfo().noquote() << "predição: modelo com" << predictor->treeCount() << "árvores de"
-                          << directory;
+        qWarning().noquote() << "predição desligada: não há" << script;
+        return nullptr;
     }
-    else
-    {
-        qWarning().noquote() << "predição indisponível:" << error;
-    }
-    return predictor;
+    const QString python = qEnvironmentVariable("MONITOR_NEWS2_PYTHON", QStringLiteral("python3"));
+    qInfo().noquote() << "predição:" << python << script;
+    return std::make_unique<PythonProcessPredictor>(python, script);
 }
 
 // Plantão e horas da predição em <dados do app>/forecast.sqlite (no equipamento,
@@ -173,7 +169,7 @@ int main(int argc, char* argv[])
         parser.value(deteriorationOption).toInt()
     );
 #endif
-    const std::unique_ptr<XgboostJsonPredictor> predictor = loadPredictor();
+    const std::unique_ptr<PythonProcessPredictor> predictor = createPredictor();
     const std::unique_ptr<SqliteForecastRepository> repository = openForecastRepository();
     DeteriorationForecast forecast(predictor.get(), repository.get());
     ConsoleAlarmIndicator alarmIndicator;

@@ -52,7 +52,7 @@ void SqliteForecastRepositoryTest::test_keepsTheOpenShiftAcrossReopening()
         repository->saveHour(hourWithHeartRate(1000, 82.0));
         repository->saveRun({3601000, std::nullopt});
         repository->saveHour(hourWithHeartRate(3601000, 88.5));
-        repository->saveRun({7201000, 0.37});
+        repository->saveRun({7201000, 0.37, false});
     }
 
     const auto reopened = SqliteForecastRepository::open(path, error);
@@ -67,6 +67,7 @@ void SqliteForecastRepositoryTest::test_keepsTheOpenShiftAcrossReopening()
     QCOMPARE(shift->runs.size(), size_t(2));
     QVERIFY(!shift->runs[0].probability);
     QCOMPARE(shift->runs[1].probability, 0.37);
+    QVERIFY(!shift->runs[1].isAlert);
 }
 
 void SqliteForecastRepositoryTest::test_finishedShiftIsNoLongerOpen()

@@ -27,7 +27,8 @@ bool BeatRegularity::isRegular(
     bool hasRegularAmplitude = true;
     if(m_amplitudes.size() >= MinimumAmplitudesForCheck)
     {
-        const double typicalAmplitude = Statistics::median({m_amplitudes.begin(), m_amplitudes.end()});
+        const double typicalAmplitude =
+            Statistics::median({m_amplitudes.begin(), m_amplitudes.end()});
         hasRegularAmplitude = relativeAmplitude <= AmplitudeOutlierFactor * typicalAmplitude
             && relativeAmplitude >= typicalAmplitude / AmplitudeOutlierFactor;
     }

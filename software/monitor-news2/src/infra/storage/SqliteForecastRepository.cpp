@@ -67,7 +67,8 @@ std::unique_ptr<SqliteForecastRepository> SqliteForecastRepository::open(
                            "temperature REAL, inspired_oxygen_fraction REAL)"),
             QStringLiteral("CREATE TABLE IF NOT EXISTS run ("
                            "shift_id INTEGER NOT NULL REFERENCES shift(id), "
-                           "at INTEGER NOT NULL, probability REAL)")
+                           "at INTEGER NOT NULL, probability REAL, "
+                           "is_alert INTEGER NOT NULL DEFAULT 0)")
         };
         for(const QString& statement : schema)
         {
@@ -161,10 +162,13 @@ void SqliteForecastRepository::saveRun(const ForecastRun& run)
         return;
     }
     QSqlQuery query(QSqlDatabase::database(m_connectionName));
-    query.prepare(QStringLiteral("INSERT INTO run (shift_id, at, probability) VALUES (?, ?, ?)"));
+    query.prepare(QStringLiteral(
+        "INSERT INTO run (shift_id, at, probability, is_alert) VALUES (?, ?, ?, ?)"
+    ));
     query.addBindValue(*shiftId);
     query.addBindValue(run.at);
     query.addBindValue(toVariant(run.probability));
+    query.addBindValue(run.isAlert ? 1 : 0);
     execute(query);
 }
 
@@ -211,13 +215,17 @@ std::optional<StoredShift> SqliteForecastRepository::openShift() const
     }
 
     QSqlQuery runs(database);
-    runs.prepare(QStringLiteral("SELECT at, probability FROM run WHERE shift_id = ? ORDER BY at"));
+    runs.prepare(QStringLiteral(
+        "SELECT at, probability, is_alert FROM run WHERE shift_id = ? ORDER BY at"
+    ));
     runs.addBindValue(*shiftId);
     if(execute(runs))
     {
         while(runs.next())
         {
-            shift.runs.push_back({runs.value(0).toLongLong(), toOptional(runs.value(1))});
+            shift.runs.push_back(
+                {runs.value(0).toLongLong(), toOptional(runs.value(1)), runs.value(2).toBool()}
+            );
         }
     }
     return shift;

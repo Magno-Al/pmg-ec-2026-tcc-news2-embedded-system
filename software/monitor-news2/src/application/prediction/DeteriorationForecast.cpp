@@ -3,7 +3,7 @@
 namespace
 {
 
-// a primeira execução precisa de duas horas fechadas (t e t-1)
+// a primeira execução com resultado precisa de duas horas fechadas (t e t-1)
 constexpr qint64 FirstResultHours = 2;
 
 }
@@ -19,7 +19,7 @@ DeteriorationForecast::DeteriorationForecast(
 
 std::optional<qint64> DeteriorationForecast::resumeOpenShift()
 {
-    if(!m_predictor || !m_repository)
+    if(!m_repository)
     {
         return std::nullopt;
     }
@@ -28,34 +28,31 @@ std::optional<qint64> DeteriorationForecast::resumeOpenShift()
     {
         return std::nullopt;
     }
+    ++*m_shiftGeneration;
     m_shiftStartedAt = stored->startedAt;
-    m_featureBuilder.emplace(m_predictor->contract());
     m_aggregator = HourlyVitalsAggregator();
-    m_currentHourStart = stored->startedAt;
-    for(const HourlyVitals& hour : stored->hours)
-    {
-        m_featureBuilder->add(hour);
-        m_currentHourStart = hour.hourStart + HourMilliseconds;
-    }
+    m_hours = stored->hours;
+    m_currentHourStart = m_hours.empty() ? stored->startedAt
+                                         : m_hours.back().hourStart + HourMilliseconds;
     for(const ForecastRun& run : stored->runs)
     {
-        rememberRun(Run{run.at, run.probability, {}});
+        rememberRun(Run{run.at, run.probability, run.isAlert, {}, {}});
     }
     return m_shiftStartedAt;
 }
 
 void DeteriorationForecast::startShift(qint64 now)
 {
+    ++*m_shiftGeneration;
     m_shiftStartedAt = now;
     m_currentHourStart = now;
     m_aggregator = HourlyVitalsAggregator();
+    m_hours.clear();
     m_isOnSupplementalOxygen.reset();
+    m_pendingRunAt.reset();
+    m_completedRuns.clear();
     m_lastRun.reset();
     m_previousProbability.reset();
-    if(m_predictor)
-    {
-        m_featureBuilder.emplace(m_predictor->contract());
-    }
     if(m_repository)
     {
         m_repository->startShift(now);
@@ -64,9 +61,12 @@ void DeteriorationForecast::startShift(qint64 now)
 
 void DeteriorationForecast::finishShift()
 {
+    ++*m_shiftGeneration;
     m_shiftStartedAt.reset();
-    m_featureBuilder.reset();
+    m_hours.clear();
     m_isOnSupplementalOxygen.reset();
+    m_pendingRunAt.reset();
+    m_completedRuns.clear();
     m_lastRun.reset();
     m_previousProbability.reset();
     if(m_repository)
@@ -121,48 +121,85 @@ void DeteriorationForecast::recordOxygen(bool isOnSupplementalOxygen)
     m_isOnSupplementalOxygen = isOnSupplementalOxygen;
 }
 
-std::vector<DeteriorationForecast::Run> DeteriorationForecast::update(qint64 now)
+void DeteriorationForecast::update(qint64 now)
 {
-    std::vector<Run> runs;
-    if(!isActive() || !m_featureBuilder)
+    if(!isActive())
     {
-        return runs;
+        return;
     }
-    // o equipamento desligado por mais de uma hora fecha as horas perdidas vazias: o modelo
-    // repete o último valor conhecido, como no treino
+    // O equipamento desligado por mais de uma hora fecha as horas perdidas vazias (o modelo
+    // repete o último valor conhecido, como no treino); só a última hora é avaliada.
+    bool hasClosedHour = false;
     while(now >= m_currentHourStart + HourMilliseconds)
     {
-        runs.push_back(closeHour(m_currentHourStart));
+        closeHour(m_currentHourStart);
         m_currentHourStart += HourMilliseconds;
+        hasClosedHour = true;
     }
+    if(hasClosedHour)
+    {
+        requestRun(m_currentHourStart);
+    }
+}
+
+std::vector<DeteriorationForecast::Run> DeteriorationForecast::takeCompletedRuns()
+{
+    std::vector<Run> runs;
+    runs.swap(m_completedRuns);
     return runs;
 }
 
-DeteriorationForecast::Run DeteriorationForecast::closeHour(qint64 hourStart)
+void DeteriorationForecast::closeHour(qint64 hourStart)
 {
     HourlyVitals hour = m_aggregator.close(hourStart);
     // o estado de O₂ registrado vale para a hora inteira; sem registro, o modelo usa ar ambiente
     if(m_isOnSupplementalOxygen)
     {
-        hour[ModelVital::InspiredOxygenFraction] = *m_isOnSupplementalOxygen
-            ? SupplementalOxygenFraction
-            : m_predictor->contract().roomAirInspiredOxygenFraction;
+        hour[ModelVital::InspiredOxygenFraction] =
+            *m_isOnSupplementalOxygen ? SupplementalOxygenFraction : RoomAirOxygenFraction;
     }
-    const PredictionFeatureBuilder::Result result = m_featureBuilder->add(hour);
-    Run run;
-    run.at = hourStart + HourMilliseconds;
-    run.missing = result.missing;
-    if(result.features)
-    {
-        run.probability = m_predictor->probability(*result.features);
-    }
+    m_hours.push_back(hour);
     if(m_repository)
     {
         m_repository->saveHour(hour);
-        m_repository->saveRun({run.at, run.probability});
+    }
+}
+
+void DeteriorationForecast::requestRun(qint64 at)
+{
+    // uma execução ainda sem resposta (modelo lento) não é sobreposta: a hora seguinte a cobre
+    if(!m_predictor || m_pendingRunAt)
+    {
+        return;
+    }
+    m_pendingRunAt = at;
+    const std::weak_ptr<int> generation = m_shiftGeneration;
+    const int requestedGeneration = *m_shiftGeneration;
+    m_predictor->predict(
+        m_hours,
+        [this, generation, requestedGeneration, at](const DeteriorationPrediction& prediction) {
+            const std::shared_ptr<int> current = generation.lock();
+            if(!current || *current != requestedGeneration)
+            {
+                return;
+            }
+            complete(at, prediction);
+        }
+    );
+}
+
+void DeteriorationForecast::complete(qint64 at, const DeteriorationPrediction& prediction)
+{
+    m_pendingRunAt.reset();
+    const Run run{
+        at, prediction.probability, prediction.isAlert, prediction.missing, prediction.error
+    };
+    if(m_repository && prediction.error.isEmpty())
+    {
+        m_repository->saveRun({run.at, run.probability, run.isAlert});
     }
     rememberRun(run);
-    return run;
+    m_completedRuns.push_back(run);
 }
 
 void DeteriorationForecast::rememberRun(const Run& run)
@@ -177,14 +214,4 @@ void DeteriorationForecast::rememberRun(const Run& run)
 qint64 DeteriorationForecast::earliestResultAt() const
 {
     return m_shiftStartedAt.value_or(0) + FirstResultHours * HourMilliseconds;
-}
-
-double DeteriorationForecast::alertThreshold() const
-{
-    return m_predictor ? m_predictor->contract().alertThreshold : 1.0;
-}
-
-bool DeteriorationForecast::isAlert(double probability) const
-{
-    return probability >= alertThreshold();
 }

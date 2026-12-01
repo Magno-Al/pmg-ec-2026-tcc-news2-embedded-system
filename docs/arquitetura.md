@@ -23,13 +23,13 @@ flowchart LR
     subgraph domain
         PPG["PPG: contato, onda de pulso,<br/>estimadores de FC, SpO₂, FR"]
         NEWS["NEWS2 · AlarmPolicy"]
-        PRED["HourlyVitals · PredictionFeatureBuilder"]
+        PRED["HourlyVitals · HourlyVitalsAggregator"]
         PORTS["interfaces: PpgSensor, VitalSignsSource,<br/>AlarmIndicator, DeteriorationPredictor,<br/>ForecastRepository"]
     end
     subgraph infra
         MAX["Max30102 (i2c-dev)"]
         DS["Ds18b20Thermometer (1-Wire)"]
-        XGB["XgboostJsonPredictor"]
+        XGB["PythonProcessPredictor<br/>(QProcess → news2Predictor.py)"]
         SQL["SqliteForecastRepository"]
         LED["ConsoleAlarmIndicator"]
     end
@@ -49,11 +49,11 @@ flowchart LR
 |---|---|---|
 | `domain` | cálculos e regras: PPG, NEWS2, alarme, features do modelo; interfaces | só C++ e Qt Core, sem I/O |
 | `application` | casos de uso: aquisição, avaliação do NEWS2, plantão, predição, sessão | usa o `domain`; fala com o mundo só pelas interfaces |
-| `infra` | sensores, modelo, SQLite, traço, simulação | implementa as interfaces do `domain` |
+| `infra` | sensores, processo do modelo, SQLite, traço, simulação | implementa as interfaces do `domain` |
 | `presentation` | QML, view-model, itens de desenho | traduz o estado em texto e tons; não decide regra |
 
 `src/main.cpp` é a raiz de composição: escolhe as implementações (sensor real ou simulado),
-carrega o modelo, abre o SQLite e entrega tudo ao `MonitorController`.
+aponta o preditor Python, abre o SQLite e entrega tudo ao `MonitorController`.
 
 ## Threads
 
@@ -82,8 +82,9 @@ flowchart TB
 
 - A FIFO do MAX30102 guarda só 320 ms de amostras: a leitura fica longe da thread da tela, que
   pode travar ao carregar uma tela ou tirar uma captura.
-- O NEWS2 e a predição custam microssegundos (756 árvores de profundidade 4) e rodam na thread
-  principal, sem thread própria.
+- O NEWS2 custa microssegundos e roda na thread principal. A predição roda num processo Python
+  à parte, uma vez por hora; a thread principal só inicia o processo e recebe a resposta pelo
+  laço de eventos, sem esperar.
 - As curvas passam da aquisição para a tela pelo `LiveSignalBuffer`, com mutex.
 
 ## Fluxo da predição
@@ -92,28 +93,30 @@ flowchart TB
 flowchart LR
     R["leituras: FC, SpO₂, FR (1/s),<br/>temperatura (10 s), PA/O₂ (manual)"]
     H["HourlyVitalsAggregator:<br/>mediana de cada hora do plantão"]
-    F["PredictionFeatureBuilder:<br/>forward-fill, faixa plausível,<br/>t e t-1 → 21 features"]
-    M["XgboostJsonPredictor:<br/>probabilidade de NEWS2 ≥ 5 em 6 h"]
+    P["PythonProcessPredictor:<br/>python3 predict_shift.py<br/>(horas em JSON pelo stdin)"]
+    M["news2Predictor.py do machine_learning:<br/>forward-fill, features, XGBoost"]
     S["SqliteForecastRepository:<br/>horas e execuções do plantão"]
     UI["tela e log do plantão"]
-    R --> H --> F --> M --> UI
+    R --> H --> P --> M
+    M -- "JSON pelo stdout" --> P --> UI
     H --> S
-    M --> S
+    P --> S
 ```
 
-O modelo é o XGBoost do `machine_learning` (`edge/model`), copiado para
-`software/monitor-news2/model` e embutido no executável. A inferência e a montagem das
-features são conferidas contra o próprio XGBoost 3.3.0 e o `news2Predictor.py` nos testes
-(`tests/data`).
+O app não reimplementa o modelo: roda o preditor do `machine_learning`
+(`edge/news2Predictor.py` e `edge/model/`, copiados sem alterações para
+`software/monitor-news2/prediction`). Na imagem, numpy, scipy e xgboost 3.3.0 vêm das wheels
+oficiais de aarch64 (pacote `python-prediction-wheels` do Buildroot).
 
 ## Decisões
 
 | Decisão | Motivo |
 |---|---|
-| Inferência do XGBoost em C++, lendo o JSON exportado | sem Python nem xgboost na imagem do Buildroot (não há pacote); um único código de pré-processamento no equipamento |
+| Preditor Python do `machine_learning` chamado por `QProcess`, um processo por hora | o código do modelo é o mesmo do treino, sem tradução; o app só agrega as horas e lê o resultado |
+| numpy, scipy e xgboost pelas wheels oficiais de aarch64 | o Buildroot não tem pacote do xgboost, e o scipy exigiria um toolchain com Fortran |
 | Horas contadas a partir do início do plantão | as linhas do treino (PhysioNet 2019) são horas desde a internação |
 | Persistir só o que a predição precisa (início, horas, execuções) | o modelo usa t e t-1: sem isso, um reinício atrasaria a predição em 2 h |
-| Regra de NEWS2 do treino só nas features | o modelo aprendeu com ela; a tela segue a tabela oficial |
+| NEWS2 da tela pela tabela oficial | o preditor usa a regra do treino internamente; a tela segue o Royal College of Physicians |
 | FiO₂ 0,28 para "O₂ suplementar" | provisório: o registro manual não informa o fluxo |
 
 ## Pendências

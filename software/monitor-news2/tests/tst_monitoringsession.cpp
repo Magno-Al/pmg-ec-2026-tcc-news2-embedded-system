@@ -1,7 +1,5 @@
-#include "CsvFixture.h"
 #include "application/session/MonitoringSession.h"
 #include "domain/alarm/AlarmIndicator.h"
-#include "infra/prediction/XgboostJsonPredictor.h"
 
 #include <QTest>
 
@@ -9,6 +7,26 @@ namespace
 {
 
 constexpr qint64 Start = 1'700'000'000'000;
+
+// Responde na hora, com a probabilidade dada, e guarda as horas recebidas.
+class ImmediatePredictor : public DeteriorationPredictor
+{
+public:
+    void predict(const std::vector<HourlyVitals>& hours, Completion completion) override
+    {
+        lastHours = hours;
+        DeteriorationPrediction prediction;
+        if(hours.size() >= 2)
+        {
+            prediction.probability = probability;
+            prediction.isAlert = probability >= 0.4585;
+        }
+        completion(prediction);
+    }
+
+    double probability = 0.87;
+    std::vector<HourlyVitals> lastHours;
+};
 
 class RecordingAlarmIndicator : public AlarmIndicator
 {
@@ -51,7 +69,7 @@ private slots:
     void test_waitingForTheFirstFingerIsNotAnAlarm();
     void test_manualPressureCompletesTheScore();
     void test_shiftCannotStartTwice();
-    void test_exportedModelPredictsAfterTwoHoursOfShift();
+    void test_logsThePredictionOfEachClosedHour();
 
 private:
     RecordingAlarmIndicator* m_indicator = nullptr;
@@ -162,44 +180,28 @@ void MonitoringSessionTest::test_shiftCannotStartTwice()
     QVERIFY(!m_session->finishShift(Start + 3000));
 }
 
-void MonitoringSessionTest::test_exportedModelPredictsAfterTwoHoursOfShift()
+void MonitoringSessionTest::test_logsThePredictionOfEachClosedHour()
 {
-    QString error;
-    const auto predictor = XgboostJsonPredictor::load(
-        modelFile("xgb_news2.json"), modelFile("metadata.json"), error
-    );
-    QVERIFY2(predictor, qPrintable(error));
+    ImmediatePredictor predictor;
     RecordingAlarmIndicator indicator;
-    DeteriorationForecast forecast(predictor.get(), nullptr);
+    DeteriorationForecast forecast(&predictor, nullptr);
     MonitoringSession session(PatientSession{}, forecast, indicator);
     session.start(Start);
     session.startShift(Start);
     session.recordManualEntry(105, true, Start);
 
-    // paciente piorando: FR e FC sobem, SpO₂ cai, ao longo de 2 h
     constexpr qint64 Minute = 60'000;
     for(qint64 minute = 1; minute <= 120; ++minute)
     {
-        const int respiratoryRate = 20 + int(minute / 20);
-        const int heartRate = 100 + int(minute / 6);
-        session.recordPulseOximetry(heartRate, 93 - int(minute / 60), respiratoryRate,
-                                    Start + minute * Minute);
+        session.recordPulseOximetry(100 + int(minute / 6), 93, 22, Start + minute * Minute);
         session.recordTemperature(38.2);
         session.tick(Start + minute * Minute);
     }
 
-    const std::optional<DeteriorationForecast::Run>& run = forecast.lastRun();
-    QVERIFY(run);
-    QCOMPARE(run->at, Start + 120 * Minute);
-    QVERIFY(run->probability);
-    QVERIFY(forecast.isAlert(*run->probability));
-    QVERIFY(std::any_of(
-        session.shift().events().cbegin(), session.shift().events().cend(),
-        [](const ClinicalEvent& event) {
-            return event.kind == EventKind::Prediction
-                && event.text.startsWith(QStringLiteral("Predição 6 h: risco de piora"));
-        }
-    ));
+    QCOMPARE(predictor.lastHours.size(), size_t(2));
+    QCOMPARE(predictor.lastHours[1][ModelVital::SystolicPressure], std::nullopt);
+    QCOMPARE(predictor.lastHours[0][ModelVital::SystolicPressure], 105.0);
+    QVERIFY(eventTexts(session).contains(QStringLiteral("Predição 6 h: risco de piora (87%)")));
 }
 
 QTEST_APPLESS_MAIN(MonitoringSessionTest)

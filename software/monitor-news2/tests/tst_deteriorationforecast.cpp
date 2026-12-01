@@ -10,159 +10,199 @@ namespace
 constexpr qint64 Hour = DeteriorationForecast::HourMilliseconds;
 constexpr qint64 ShiftStart = 1'700'000'000'000;
 
-// Probabilidade conhecida a partir da FC da hora t (feature 3), para o teste saber o que
-// entrou no modelo.
-class HeartRatePredictor : public DeteriorationPredictor
+// Guarda cada pedido; o teste responde quando quiser, como o processo do modelo.
+class PendingPredictor : public DeteriorationPredictor
 {
 public:
-    HeartRatePredictor()
+    void predict(const std::vector<HourlyVitals>& hours, Completion completion) override
     {
-        m_contract.plausibleRanges = {{
-            {4, 60}, {70, 100}, {60, 270}, {20, 250}, {25, 45}, {0.21, 1.0}
-        }};
-        m_contract.alertThreshold = 0.5;
+        requests.push_back(hours);
+        m_completion = std::move(completion);
     }
 
-    const ModelContract& contract() const override { return m_contract; }
-
-    double probability(const PredictionFeatures& features) const override
+    void answer(std::optional<double> probability, bool isAlert = false)
     {
-        lastFeatures = features;
-        return features[3] / 200.0;
+        DeteriorationPrediction prediction;
+        prediction.probability = probability;
+        prediction.isAlert = isAlert;
+        if(!probability)
+        {
+            prediction.missing = {ModelVital::SystolicPressure};
+        }
+        Completion completion = std::move(m_completion);
+        completion(prediction);
     }
 
-    mutable PredictionFeatures lastFeatures{};
+    std::vector<std::vector<HourlyVitals>> requests;
 
 private:
-    ModelContract m_contract;
+    Completion m_completion;
 };
 
 void measureHour(DeteriorationForecast& forecast, int heartRate)
 {
     for(int reading = 0; reading < 10; ++reading)
     {
-        forecast.recordPulseOximetry(heartRate, 96, 16);
+        forecast.recordPulseOximetry(heartRate + reading % 3, 96, 16);
         forecast.recordTemperature(36.8);
     }
 }
 
 }
 
-// A predição durante o plantão: horas fechadas a partir do início, primeira execução com t e
-// t-1, o que falta para rodar e a retomada depois de reiniciar o equipamento.
+// A predição durante o plantão: horas fechadas com a mediana, um pedido ao modelo por hora,
+// resposta assíncrona e retomada depois de reiniciar o equipamento.
 class DeteriorationForecastTest : public QObject
 {
     Q_OBJECT
 
 private slots:
-    void test_firstResultNeedsTwoClosedHours();
-    void test_eachClosedHourRunsTheModel();
-    void test_reportsVitalNeverMeasured();
+    void test_closedHourCarriesTheMedianOfEachVital();
+    void test_eachClosedHourAsksTheModelWithTheWholeShift();
+    void test_answerArrivesLaterAsACompletedRun();
     void test_supplementalOxygenEntersAsInspiredFraction();
-    void test_hoursMissedWhileOffAreClosedEmpty();
+    void test_hoursMissedWhileOffAreClosedEmptyAndAskedOnce();
+    void test_doesNotOverlapARunStillWithoutAnswer();
+    void test_answerFromAFinishedShiftIsIgnored();
     void test_resumesTheOpenShiftAfterRestart();
-    void test_withoutModelNothingRuns();
+    void test_withoutModelNothingIsAsked();
 };
 
-void DeteriorationForecastTest::test_firstResultNeedsTwoClosedHours()
+void DeteriorationForecastTest::test_closedHourCarriesTheMedianOfEachVital()
 {
-    HeartRatePredictor predictor;
+    PendingPredictor predictor;
     DeteriorationForecast forecast(&predictor, nullptr);
     forecast.startShift(ShiftStart);
-    forecast.recordSystolicPressure(120);
-
+    forecast.recordSystolicPressure(118);
     measureHour(forecast, 80);
-    const auto firstHour = forecast.update(ShiftStart + Hour);
-    measureHour(forecast, 90);
-    const auto secondHour = forecast.update(ShiftStart + 2 * Hour - 1);
-    const auto secondHourClosed = forecast.update(ShiftStart + 2 * Hour);
 
-    QCOMPARE(firstHour.size(), size_t(1));
-    QVERIFY(!firstHour.front().probability);
-    QVERIFY(secondHour.empty());
-    QCOMPARE(secondHourClosed.size(), size_t(1));
-    QCOMPARE(*secondHourClosed.front().probability, 90 / 200.0);
-    QCOMPARE(forecast.earliestResultAt(), ShiftStart + 2 * Hour);
+    forecast.update(ShiftStart + Hour);
+
+    QCOMPARE(forecast.hours().size(), size_t(1));
+    const HourlyVitals& hour = forecast.hours().front();
+    QCOMPARE(hour.hourStart, ShiftStart);
+    QCOMPARE(hour[ModelVital::HeartRate], 81.0);
+    QCOMPARE(hour[ModelVital::SystolicPressure], 118.0);
+    QCOMPARE(hour[ModelVital::Temperature], 36.8);
+    // sem registro de O₂, o modelo usa ar ambiente por conta própria
+    QVERIFY(!hour[ModelVital::InspiredOxygenFraction]);
 }
 
-void DeteriorationForecastTest::test_eachClosedHourRunsTheModel()
+void DeteriorationForecastTest::test_eachClosedHourAsksTheModelWithTheWholeShift()
 {
-    HeartRatePredictor predictor;
+    PendingPredictor predictor;
     DeteriorationForecast forecast(&predictor, nullptr);
     forecast.startShift(ShiftStart);
-    forecast.recordSystolicPressure(120);
-    for(int hour = 1; hour <= 4; ++hour)
+    for(int hour = 1; hour <= 3; ++hour)
     {
         measureHour(forecast, 70 + 10 * hour);
+        forecast.update(ShiftStart + hour * Hour - 1);
         forecast.update(ShiftStart + hour * Hour);
+        predictor.answer(std::nullopt);
     }
 
-    QCOMPARE(forecast.lastRun()->at, ShiftStart + 4 * Hour);
-    QCOMPARE(*forecast.lastRun()->probability, 110 / 200.0);
-    QCOMPARE(*forecast.previousProbability(), 100 / 200.0);
-    QVERIFY(forecast.isAlert(*forecast.lastRun()->probability));
-    QCOMPARE(forecast.nextRunAt(), ShiftStart + 5 * Hour);
+    QCOMPARE(predictor.requests.size(), size_t(3));
+    QCOMPARE(predictor.requests.back().size(), size_t(3));
+    QCOMPARE(predictor.requests.back().back()[ModelVital::HeartRate], 101.0);
+    QCOMPARE(forecast.nextRunAt(), ShiftStart + 4 * Hour);
 }
 
-void DeteriorationForecastTest::test_reportsVitalNeverMeasured()
+void DeteriorationForecastTest::test_answerArrivesLaterAsACompletedRun()
 {
-    HeartRatePredictor predictor;
+    PendingPredictor predictor;
     DeteriorationForecast forecast(&predictor, nullptr);
     forecast.startShift(ShiftStart);
     measureHour(forecast, 80);
     forecast.update(ShiftStart + Hour);
-    measureHour(forecast, 80);
-    forecast.update(ShiftStart + 2 * Hour);
+    QVERIFY(forecast.isPredicting());
+    QVERIFY(forecast.takeCompletedRuns().empty());
 
-    QVERIFY(!forecast.lastRun()->probability);
-    QCOMPARE(forecast.lastRun()->missing, (std::vector<ModelVital>{ModelVital::SystolicPressure}));
+    predictor.answer(0.62, true);
+
+    QVERIFY(!forecast.isPredicting());
+    const std::vector<DeteriorationForecast::Run> runs = forecast.takeCompletedRuns();
+    QCOMPARE(runs.size(), size_t(1));
+    QCOMPARE(runs.front().at, ShiftStart + Hour);
+    QCOMPARE(runs.front().probability, 0.62);
+    QVERIFY(runs.front().isAlert);
+    QCOMPARE(forecast.lastRun()->probability, 0.62);
+    QVERIFY(forecast.takeCompletedRuns().empty());
 }
 
 void DeteriorationForecastTest::test_supplementalOxygenEntersAsInspiredFraction()
 {
-    HeartRatePredictor predictor;
+    PendingPredictor predictor;
     DeteriorationForecast forecast(&predictor, nullptr);
     forecast.startShift(ShiftStart);
-    forecast.recordSystolicPressure(120);
     forecast.recordOxygen(true);
     measureHour(forecast, 80);
-    forecast.update(ShiftStart + Hour);
-    measureHour(forecast, 80);
-    forecast.update(ShiftStart + 2 * Hour);
 
-    QCOMPARE(predictor.lastFeatures[5], float(DeteriorationForecast::SupplementalOxygenFraction));
+    forecast.update(ShiftStart + Hour);
+
+    QCOMPARE(forecast.hours().front()[ModelVital::InspiredOxygenFraction],
+             DeteriorationForecast::SupplementalOxygenFraction);
 }
 
-void DeteriorationForecastTest::test_hoursMissedWhileOffAreClosedEmpty()
+void DeteriorationForecastTest::test_hoursMissedWhileOffAreClosedEmptyAndAskedOnce()
 {
-    HeartRatePredictor predictor;
+    PendingPredictor predictor;
     DeteriorationForecast forecast(&predictor, nullptr);
     forecast.startShift(ShiftStart);
-    forecast.recordSystolicPressure(120);
     measureHour(forecast, 80);
 
-    const auto runs = forecast.update(ShiftStart + 3 * Hour + 10);
+    forecast.update(ShiftStart + 3 * Hour + 10);
 
-    QCOMPARE(runs.size(), size_t(3));
-    // as horas vazias repetem a última leitura: FC 80 em t e t-1
-    QCOMPARE(*runs.back().probability, 80 / 200.0);
+    QCOMPARE(forecast.hours().size(), size_t(3));
+    QVERIFY(!forecast.hours().back()[ModelVital::HeartRate]);
+    QCOMPARE(predictor.requests.size(), size_t(1));
+    predictor.answer(0.3);
+    QCOMPARE(forecast.lastRun()->at, ShiftStart + 3 * Hour);
+}
+
+void DeteriorationForecastTest::test_doesNotOverlapARunStillWithoutAnswer()
+{
+    PendingPredictor predictor;
+    DeteriorationForecast forecast(&predictor, nullptr);
+    forecast.startShift(ShiftStart);
+    forecast.update(ShiftStart + Hour);
+
+    forecast.update(ShiftStart + 2 * Hour);
+
+    QCOMPARE(predictor.requests.size(), size_t(1));
+    QCOMPARE(forecast.hours().size(), size_t(2));
+}
+
+void DeteriorationForecastTest::test_answerFromAFinishedShiftIsIgnored()
+{
+    PendingPredictor predictor;
+    DeteriorationForecast forecast(&predictor, nullptr);
+    forecast.startShift(ShiftStart);
+    forecast.update(ShiftStart + Hour);
+
+    forecast.finishShift();
+    forecast.startShift(ShiftStart + 2 * Hour);
+    predictor.answer(0.9, true);
+
+    QVERIFY(!forecast.lastRun());
+    QVERIFY(forecast.takeCompletedRuns().empty());
 }
 
 void DeteriorationForecastTest::test_resumesTheOpenShiftAfterRestart()
 {
     QTemporaryDir directory;
     const QString path = directory.filePath("forecast.sqlite");
-    HeartRatePredictor predictor;
+    PendingPredictor predictor;
     {
         QString error;
         const auto repository = SqliteForecastRepository::open(path, error);
         DeteriorationForecast forecast(&predictor, repository.get());
         forecast.startShift(ShiftStart);
-        forecast.recordSystolicPressure(120);
         measureHour(forecast, 80);
         forecast.update(ShiftStart + Hour);
+        predictor.answer(std::nullopt);
         measureHour(forecast, 84);
         forecast.update(ShiftStart + 2 * Hour);
+        predictor.answer(0.41);
     }
 
     QString error;
@@ -170,24 +210,26 @@ void DeteriorationForecastTest::test_resumesTheOpenShiftAfterRestart()
     DeteriorationForecast restarted(&predictor, repository.get());
     const std::optional<qint64> startedAt = restarted.resumeOpenShift();
     measureHour(restarted, 96);
-    const auto runs = restarted.update(ShiftStart + 3 * Hour);
+    restarted.update(ShiftStart + 3 * Hour);
 
     QCOMPARE(startedAt, ShiftStart);
+    QCOMPARE(restarted.lastRun()->probability, 0.41);
+    // a hora 3 vai ao modelo junto com as duas gravadas, sem esperar duas horas novas
+    QCOMPARE(predictor.requests.back().size(), size_t(3));
+    QCOMPARE(predictor.requests.back()[1][ModelVital::HeartRate], 85.0);
     QCOMPARE(restarted.nextRunAt(), ShiftStart + 4 * Hour);
-    // a hora 3 usa a hora 2 gravada como t-1, sem esperar duas horas novas
-    QCOMPARE(runs.size(), size_t(1));
-    QCOMPARE(*runs.front().probability, 96 / 200.0);
-    QCOMPARE(predictor.lastFeatures[12], 84.0f);
 }
 
-void DeteriorationForecastTest::test_withoutModelNothingRuns()
+void DeteriorationForecastTest::test_withoutModelNothingIsAsked()
 {
     DeteriorationForecast forecast(nullptr, nullptr);
     forecast.startShift(ShiftStart);
     measureHour(forecast, 80);
+    forecast.update(ShiftStart + 5 * Hour);
 
     QVERIFY(!forecast.isAvailable());
-    QVERIFY(forecast.update(ShiftStart + 5 * Hour).empty());
+    QVERIFY(!forecast.isPredicting());
+    QVERIFY(!forecast.lastRun());
 }
 
 QTEST_GUILESS_MAIN(DeteriorationForecastTest)

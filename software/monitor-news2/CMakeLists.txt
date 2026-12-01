@@ -70,9 +70,6 @@ add_library(monitor_core STATIC
     src/domain/prediction/HourlyVitals.h
     src/domain/prediction/HourlyVitalsAggregator.h
     src/domain/prediction/HourlyVitalsAggregator.cpp
-    src/domain/prediction/PredictionFeatures.h
-    src/domain/prediction/PredictionFeatureBuilder.h
-    src/domain/prediction/PredictionFeatureBuilder.cpp
     src/domain/prediction/DeteriorationPredictor.h
     src/domain/prediction/ForecastRepository.h
     src/application/monitoring/VitalSignsMonitor.h
@@ -85,8 +82,8 @@ add_library(monitor_core STATIC
     src/application/prediction/DeteriorationForecast.cpp
     src/application/session/MonitoringSession.h
     src/application/session/MonitoringSession.cpp
-    src/infra/prediction/XgboostJsonPredictor.h
-    src/infra/prediction/XgboostJsonPredictor.cpp
+    src/infra/prediction/PythonProcessPredictor.h
+    src/infra/prediction/PythonProcessPredictor.cpp
     src/infra/storage/SqliteForecastRepository.h
     src/infra/storage/SqliteForecastRepository.cpp
     src/infra/simulation/MockVitalSignsSource.h
@@ -166,13 +163,15 @@ qt_add_qml_module(monitor-news2
         fonts/IBMPlexMono-SemiBold.ttf
 )
 
-# modelo de predição embutido no executável, em :/model (model/README.md)
-qt_add_resources(monitor-news2 "prediction_model"
-    PREFIX "/model"
-    BASE model
-    FILES
-        model/xgb_news2.json
-        model/metadata.json
+# Pasta do preditor em Python (prediction/): no equipamento o pacote do Buildroot a instala em
+# /usr/share/monitor-news2/prediction; no PC o app usa a do código-fonte.
+if(MONITOR_NEWS2_HARDWARE)
+    set(MONITOR_NEWS2_PREDICTION_DIR "/usr/share/monitor-news2/prediction")
+else()
+    set(MONITOR_NEWS2_PREDICTION_DIR "${CMAKE_CURRENT_SOURCE_DIR}/prediction")
+endif()
+target_compile_definitions(monitor-news2 PRIVATE
+    MONITOR_NEWS2_PREDICTION_DIR="${MONITOR_NEWS2_PREDICTION_DIR}"
 )
 
 target_include_directories(monitor-news2 PRIVATE src/presentation/controllers src/presentation/components)
@@ -206,8 +205,7 @@ add_monitor_test(tst_ppgdecimator)
 add_monitor_test(tst_livesignalbuffer)
 add_monitor_test(tst_ppgacquisition)
 add_monitor_test(tst_ppgestimators)
-add_monitor_test(tst_xgboostpredictor)
-add_monitor_test(tst_predictionfeaturebuilder)
+add_monitor_test(tst_pythonprocesspredictor)
 add_monitor_test(tst_deteriorationforecast)
 add_monitor_test(tst_sqliteforecastrepository)
 add_monitor_test(tst_monitoringsession)

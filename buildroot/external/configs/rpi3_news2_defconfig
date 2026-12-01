@@ -138,10 +138,12 @@ BR2_PACKAGE_KMOD_TOOLS=y
 BR2_PACKAGE_HOST_KMOD_XZ=y
 
 # ---- [13] Runtime ML -------------------------------------------------------
-# O modelo e TREINADO NO PC e apenas EXECUTADO aqui: basta percorrer as arvores
-# do booster exportado em JSON. Nada de pip, scipy, setuptools ou xgboost.
+# O modelo e TREINADO NO PC e apenas EXECUTADO aqui, pelo proprio preditor
+# Python do machine_learning (news2Predictor.py), que o app chama num processo
+# a cada hora. numpy, scipy e xgboost vem das wheels oficiais de aarch64
+# (python-prediction-wheels), no lugar do python-numpy do Buildroot.
 BR2_PACKAGE_PYTHON3=y
-BR2_PACKAGE_PYTHON_NUMPY=y
+BR2_PACKAGE_PYTHON_PREDICTION_WHEELS=y
 
 # ---- [14] Rede (conveniencia de bancada, nao requisito de runtime) ---------
 BR2_PACKAGE_OPENSSH=y
