@@ -40,9 +40,11 @@ Rectangle {
 
         SensorChip {
             readonly property bool hasContact: Monitor.vitals.hasFingerContact
+                                               || Monitor.vitals.isMeasuring
             readonly property bool isBright: Monitor.blinkPhase
                                              || !Monitor.alarm.isTechnicalSoundOn
-            label: hasContact ? "PPG" : "PPG SEM CONTATO"
+            label: Monitor.vitals.isMeasuring ? "PPG MEDINDO"
+                   : hasContact ? "PPG" : "PPG SEM CONTATO"
             dotColor: hasContact ? Theme.sensorOk : Theme.ink
             fillColor: hasContact ? "transparent" : isBright ? Theme.score2 : Theme.button
             textColor: hasContact ? Theme.dim : Theme.ink

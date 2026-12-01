@@ -597,9 +597,20 @@ void MonitorController::refreshVitalsView()
             : TimeFormat::hoursMinutes(tracker.since());
     };
 
+    const std::optional<qint64> measuringUntil = vitals.measuringUntil();
+    const qint64 measuringSecondsLeft = measuringUntil
+        ? std::max<qint64>(0, (*measuringUntil - m_now + 999) / 1000)
+        : 0;
+
     m_vitalsView = {
         {"hasFingerContact", vitals.hasOpticalReading()},
         {"isWaitingForFinger", vitals.isWaitingForFinger()},
+        {"isMeasuring", vitals.isMeasuring()},
+        {"measuringText", measuringUntil
+             ? QStringLiteral("valores em %1 s").arg(measuringSecondsLeft)
+             : QStringLiteral("estabilizando a leitura")},
+        {"temperatureNote", vitals.hasStabilized() ? QStringLiteral("sensor axilar · ao vivo")
+                                                   : QStringLiteral("sensor axilar · medindo")},
         {"heartRate", optical.heartRate},
         {"oxygenSaturation", optical.oxygenSaturation},
         {"respiratoryRate", optical.respiratoryRate},
@@ -849,10 +860,14 @@ void MonitorController::refreshPredictionView()
     const bool isCollecting = !probability;
     const bool isPositive = probability && lastRun->isAlert;
     const qint64 nextRunAt = forecast.nextRunAt();
-    const qint64 runPeriod = DeteriorationForecast::HourMilliseconds;
-    const qint64 sinceHourStart = m_now - (nextRunAt - runPeriod);
     const qint64 earliestResultAt = forecast.earliestResultAt();
     const bool isBeforeFirstResult = m_now < earliestResultAt;
+    // antes da primeira probabilidade a barra mede as 2 h de coleta; depois, o bloco de 5 min
+    const double progress = isBeforeFirstResult
+        ? double(m_now - forecast.shiftStartedAt())
+              / double(earliestResultAt - forecast.shiftStartedAt())
+        : double(m_now - (nextRunAt - DeteriorationForecast::BlockMilliseconds))
+              / double(DeteriorationForecast::BlockMilliseconds);
 
     QString state;
     QString headline;
@@ -960,7 +975,7 @@ void MonitorController::refreshPredictionView()
         {"title", title},
         {"nextRunText", QStringLiteral("Próxima execução em %1")
              .arg(TimeFormat::duration(nextRunAt - m_now))},
-        {"progress", clampedFraction(double(sinceHourStart) / runPeriod)},
+        {"progress", clampedFraction(progress)},
         {"lastResultText", lastResult},
         {"timing", timing}
     };

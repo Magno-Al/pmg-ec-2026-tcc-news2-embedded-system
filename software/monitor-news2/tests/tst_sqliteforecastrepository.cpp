@@ -6,13 +6,13 @@
 namespace
 {
 
-HourlyVitals hourWithHeartRate(qint64 hourStart, double heartRate)
+VitalsBlock blockWithHeartRate(qint64 blockStart, double heartRate)
 {
-    HourlyVitals hour;
-    hour.hourStart = hourStart;
-    hour[ModelVital::HeartRate] = heartRate;
-    hour[ModelVital::Temperature] = 36.9;
-    return hour;
+    VitalsBlock block;
+    block.start = blockStart;
+    block[ModelVital::HeartRate] = heartRate;
+    block[ModelVital::Temperature] = 36.9;
+    return block;
 }
 
 }
@@ -49,10 +49,10 @@ void SqliteForecastRepositoryTest::test_keepsTheOpenShiftAcrossReopening()
     {
         const auto repository = SqliteForecastRepository::open(path, error);
         repository->startShift(1000);
-        repository->saveHour(hourWithHeartRate(1000, 82.0));
-        repository->saveRun({3601000, std::nullopt});
-        repository->saveHour(hourWithHeartRate(3601000, 88.5));
-        repository->saveRun({7201000, 0.37, false});
+        repository->saveBlock(blockWithHeartRate(1000, 82.0));
+        repository->saveRun({301000, std::nullopt});
+        repository->saveBlock(blockWithHeartRate(301000, 88.5));
+        repository->saveRun({601000, 0.37, false});
     }
 
     const auto reopened = SqliteForecastRepository::open(path, error);
@@ -60,10 +60,10 @@ void SqliteForecastRepositoryTest::test_keepsTheOpenShiftAcrossReopening()
 
     QVERIFY(shift);
     QCOMPARE(shift->startedAt, 1000);
-    QCOMPARE(shift->hours.size(), size_t(2));
-    QCOMPARE(shift->hours[1].hourStart, 3601000);
-    QCOMPARE(shift->hours[1][ModelVital::HeartRate], 88.5);
-    QVERIFY(!shift->hours[1][ModelVital::SystolicPressure]);
+    QCOMPARE(shift->blocks.size(), size_t(2));
+    QCOMPARE(shift->blocks[1].start, 301000);
+    QCOMPARE(shift->blocks[1][ModelVital::HeartRate], 88.5);
+    QVERIFY(!shift->blocks[1][ModelVital::SystolicPressure]);
     QCOMPARE(shift->runs.size(), size_t(2));
     QVERIFY(!shift->runs[0].probability);
     QCOMPARE(shift->runs[1].probability, 0.37);
@@ -77,7 +77,7 @@ void SqliteForecastRepositoryTest::test_finishedShiftIsNoLongerOpen()
     const auto repository =
         SqliteForecastRepository::open(directory.filePath("forecast.sqlite"), error);
     repository->startShift(1000);
-    repository->saveHour(hourWithHeartRate(1000, 82.0));
+    repository->saveBlock(blockWithHeartRate(1000, 82.0));
 
     repository->finishShift();
 
@@ -91,12 +91,12 @@ void SqliteForecastRepositoryTest::test_newShiftStartsEmpty()
     const auto repository =
         SqliteForecastRepository::open(directory.filePath("forecast.sqlite"), error);
     repository->startShift(1000);
-    repository->saveHour(hourWithHeartRate(1000, 82.0));
+    repository->saveBlock(blockWithHeartRate(1000, 82.0));
 
     repository->startShift(9000);
 
     QCOMPARE(repository->openShift()->startedAt, 9000);
-    QVERIFY(repository->openShift()->hours.empty());
+    QVERIFY(repository->openShift()->blocks.empty());
 }
 
 void SqliteForecastRepositoryTest::test_rejectsAPathThatCannotBeCreated()

@@ -108,14 +108,26 @@ void MonitoringSession::recordPulseOximetry(
     qint64 now
 )
 {
-    m_vitals.recordPulseOximetry(heartRate, oxygenSaturation, respiratoryRate, now);
+    const bool wasMeasuring = m_vitals.isMeasuring();
+    if(!m_vitals.recordPulseOximetry(heartRate, oxygenSaturation, respiratoryRate, now))
+    {
+        return;
+    }
     m_forecast.recordPulseOximetry(heartRate, oxygenSaturation, respiratoryRate);
+    // fim do minuto de medição: o NEWS2 fecha com os valores que acabaram de aparecer
+    if(wasMeasuring)
+    {
+        takeSnapshot(now);
+    }
 }
 
 void MonitoringSession::recordTemperature(double celsius)
 {
     m_vitals.recordTemperature(celsius);
-    m_forecast.recordTemperature(celsius);
+    if(m_vitals.hasStabilized())
+    {
+        m_forecast.recordTemperature(celsius);
+    }
 }
 
 bool MonitoringSession::recordFingerContact(bool hasFingerContact, qint64 now)

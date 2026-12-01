@@ -67,10 +67,10 @@ Rectangle {
                                       + "ou mais nas próximas 6 horas? O resultado é \"risco de "
                                       + "piora\" ou \"sem alerta\"." },
                             { title: "Quando roda",
-                              detail: "De hora em hora, com a mediana de cada sinal vital na "
-                                      + "hora atual e na anterior. A primeira sai 2 h após o "
-                                      + "início do plantão; sem PA registrada, mostra o que "
-                                      + "falta." },
+                              detail: "A cada 5 min, com a mediana de cada sinal vital na "
+                                      + "última hora e na hora anterior a ela. A primeira sai "
+                                      + "2 h após o início do plantão; sem PA registrada, "
+                                      + "mostra o que falta." },
                             { title: "Como agir",
                               detail: "\"Risco de piora\" antecipa, não confirma: reavalie o "
                                       + "paciente e antecipe aferições. \"Sem alerta\" não "

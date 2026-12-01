@@ -28,11 +28,9 @@ constexpr std::array<ModelVital, ModelVitalCount> AllModelVitals = {
     ModelVital::InspiredOxygenFraction
 };
 
-// Uma hora de sinais vitais, como as linhas do treino: a mediana do que foi medido na hora;
-// vazio quando nada foi medido (o modelo repete o último valor conhecido).
-struct HourlyVitals
+// A mediana de cada sinal vital num período; vazio quando nada foi medido nele.
+struct VitalsMedians
 {
-    qint64 hourStart = 0;
     std::array<std::optional<double>, ModelVitalCount> values{};
 
     std::optional<double>& operator[](ModelVital vital) { return values[size_t(vital)]; }
@@ -40,4 +38,17 @@ struct HourlyVitals
     {
         return values[size_t(vital)];
     }
+};
+
+// Cinco minutos de sinais vitais: a unidade gravada no banco durante o plantão.
+struct VitalsBlock : VitalsMedians
+{
+    qint64 start = 0;
+};
+
+// Uma hora de sinais vitais, como as linhas do treino: a entrada do modelo (o modelo repete o
+// último valor conhecido quando a hora está vazia).
+struct HourlyVitals : VitalsMedians
+{
+    qint64 hourStart = 0;
 };

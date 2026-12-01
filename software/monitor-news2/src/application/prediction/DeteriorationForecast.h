@@ -2,7 +2,8 @@
 
 #include "domain/prediction/DeteriorationPredictor.h"
 #include "domain/prediction/ForecastRepository.h"
-#include "domain/prediction/HourlyVitalsAggregator.h"
+#include "domain/prediction/SlidingHours.h"
+#include "domain/prediction/VitalsBlockAggregator.h"
 
 #include <QtGlobal>
 
@@ -10,16 +11,19 @@
 #include <optional>
 #include <vector>
 
-// Predição de deterioração durante o plantão. As horas contam a partir do início do plantão;
-// cada hora fecha com a mediana de cada sinal vital (como as linhas do treino) e dispara uma
-// execução do modelo com todas as horas do plantão. O modelo responde depois (roda fora do
-// app); a primeira probabilidade sai, no mínimo, 2 h após o início, e só com todos os sinais
-// vitais já medidos (a PA é digitada). As horas e as execuções vão para o repositório, para a
-// predição continuar após um reinício.
+// Predição de deterioração durante o plantão. A cada 5 min, contados do início do plantão, um
+// bloco fecha com a mediana de cada sinal vital e vai para o repositório. Fechado o bloco, e a
+// partir de 1 h de plantão, o modelo roda com as horas completas que terminam ali (SlidingHours):
+// a hora atual (t) é a última hora corrida, e não a hora do relógio, por isso há uma predição
+// nova a cada 5 min. O modelo responde depois (roda fora do app). Ele precisa de t e t-1, então
+// a primeira probabilidade sai 2 h após o início, e só com todos os sinais vitais já medidos
+// (a PA é digitada); antes disso a execução devolve o que falta. Blocos e execuções ficam
+// gravados, para a predição continuar após um reinício.
 class DeteriorationForecast
 {
 public:
-    static constexpr qint64 HourMilliseconds = 3'600'000;
+    static constexpr qint64 BlockMilliseconds = 300'000;
+    static constexpr qint64 HourMilliseconds = SlidingHours::HourMilliseconds;
     // FiO₂ para "O₂ suplementar": o registro manual não informa o fluxo. Valor provisório, de
     // uma cânula nasal a ~2 L/min, até o registro passar a pedir o fluxo ou a FiO₂.
     static constexpr double SupplementalOxygenFraction = 0.28;
@@ -28,7 +32,7 @@ public:
 
     struct Run
     {
-        // fim da hora que a execução avaliou
+        // fim da hora que a execução avaliou (fim do bloco)
         qint64 at = 0;
         std::optional<double> probability;
         bool isAlert = false;
@@ -53,19 +57,20 @@ public:
     void recordSystolicPressure(int systolic);
     void recordOxygen(bool isOnSupplementalOxygen);
 
-    // fecha as horas vencidas até now e pede a execução da última
+    // fecha os blocos vencidos até now e pede a execução do último
     void update(qint64 now);
     // execuções que terminaram desde a chamada anterior
     std::vector<Run> takeCompletedRuns();
 
     const std::optional<Run>& lastRun() const { return m_lastRun; }
     std::optional<double> previousProbability() const { return m_previousProbability; }
-    const std::vector<HourlyVitals>& hours() const { return m_hours; }
-    qint64 nextRunAt() const { return m_currentHourStart + HourMilliseconds; }
+    const std::vector<VitalsBlock>& blocks() const { return m_blocks; }
+    qint64 shiftStartedAt() const { return m_shiftStartedAt.value_or(0); }
+    qint64 nextRunAt() const;
     qint64 earliestResultAt() const;
 
 private:
-    void closeHour(qint64 hourStart);
+    void closeBlock(qint64 blockStart);
     void requestRun(qint64 at);
     void complete(qint64 at, const DeteriorationPrediction& prediction);
     void rememberRun(const Run& run);
@@ -73,9 +78,9 @@ private:
     DeteriorationPredictor* m_predictor;
     ForecastRepository* m_repository;
     std::optional<qint64> m_shiftStartedAt;
-    qint64 m_currentHourStart = 0;
-    HourlyVitalsAggregator m_aggregator;
-    std::vector<HourlyVitals> m_hours;
+    qint64 m_currentBlockStart = 0;
+    VitalsBlockAggregator m_aggregator;
+    std::vector<VitalsBlock> m_blocks;
     std::optional<bool> m_isOnSupplementalOxygen;
     std::optional<qint64> m_pendingRunAt;
     std::vector<Run> m_completedRuns;

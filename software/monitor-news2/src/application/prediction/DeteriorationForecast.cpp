@@ -1,9 +1,12 @@
 #include "application/prediction/DeteriorationForecast.h"
 
+#include <algorithm>
+
 namespace
 {
 
-// a primeira execução com resultado precisa de duas horas fechadas (t e t-1)
+// o modelo roda a partir da primeira hora completa (t); o resultado precisa também de t-1
+constexpr qint64 FirstRunHours = 1;
 constexpr qint64 FirstResultHours = 2;
 
 }
@@ -30,10 +33,10 @@ std::optional<qint64> DeteriorationForecast::resumeOpenShift()
     }
     ++*m_shiftGeneration;
     m_shiftStartedAt = stored->startedAt;
-    m_aggregator = HourlyVitalsAggregator();
-    m_hours = stored->hours;
-    m_currentHourStart = m_hours.empty() ? stored->startedAt
-                                         : m_hours.back().hourStart + HourMilliseconds;
+    m_aggregator = VitalsBlockAggregator();
+    m_blocks = stored->blocks;
+    m_currentBlockStart = m_blocks.empty() ? stored->startedAt
+                                           : m_blocks.back().start + BlockMilliseconds;
     for(const ForecastRun& run : stored->runs)
     {
         rememberRun(Run{run.at, run.probability, run.isAlert, {}, {}});
@@ -45,9 +48,9 @@ void DeteriorationForecast::startShift(qint64 now)
 {
     ++*m_shiftGeneration;
     m_shiftStartedAt = now;
-    m_currentHourStart = now;
-    m_aggregator = HourlyVitalsAggregator();
-    m_hours.clear();
+    m_currentBlockStart = now;
+    m_aggregator = VitalsBlockAggregator();
+    m_blocks.clear();
     m_isOnSupplementalOxygen.reset();
     m_pendingRunAt.reset();
     m_completedRuns.clear();
@@ -63,7 +66,7 @@ void DeteriorationForecast::finishShift()
 {
     ++*m_shiftGeneration;
     m_shiftStartedAt.reset();
-    m_hours.clear();
+    m_blocks.clear();
     m_isOnSupplementalOxygen.reset();
     m_pendingRunAt.reset();
     m_completedRuns.clear();
@@ -127,18 +130,19 @@ void DeteriorationForecast::update(qint64 now)
     {
         return;
     }
-    // O equipamento desligado por mais de uma hora fecha as horas perdidas vazias (o modelo
-    // repete o último valor conhecido, como no treino); só a última hora é avaliada.
-    bool hasClosedHour = false;
-    while(now >= m_currentHourStart + HourMilliseconds)
+    // Os blocos perdidos com o equipamento desligado fecham vazios (o modelo repete o último
+    // valor conhecido, como no treino); só o último é avaliado.
+    bool hasClosedBlock = false;
+    while(now >= m_currentBlockStart + BlockMilliseconds)
     {
-        closeHour(m_currentHourStart);
-        m_currentHourStart += HourMilliseconds;
-        hasClosedHour = true;
+        closeBlock(m_currentBlockStart);
+        m_currentBlockStart += BlockMilliseconds;
+        hasClosedBlock = true;
     }
-    if(hasClosedHour)
+    const qint64 firstRunAt = *m_shiftStartedAt + FirstRunHours * HourMilliseconds;
+    if(hasClosedBlock && m_currentBlockStart >= firstRunAt)
     {
-        requestRun(m_currentHourStart);
+        requestRun(m_currentBlockStart);
     }
 }
 
@@ -149,25 +153,34 @@ std::vector<DeteriorationForecast::Run> DeteriorationForecast::takeCompletedRuns
     return runs;
 }
 
-void DeteriorationForecast::closeHour(qint64 hourStart)
+void DeteriorationForecast::closeBlock(qint64 blockStart)
 {
-    HourlyVitals hour = m_aggregator.close(hourStart);
-    // o estado de O₂ registrado vale para a hora inteira; sem registro, o modelo usa ar ambiente
+    VitalsBlock block = m_aggregator.close(blockStart);
+    const bool hasMeasurement = std::any_of(
+        block.values.begin(), block.values.end(),
+        [](const std::optional<double>& value) { return value.has_value(); }
+    );
+    // bloco vazio (sem dedo, equipamento desligado) não guarda nada: nem o O₂ entra sozinho
+    if(!hasMeasurement)
+    {
+        return;
+    }
+    // o estado de O₂ registrado vale para o bloco inteiro; sem registro, o modelo usa ar ambiente
     if(m_isOnSupplementalOxygen)
     {
-        hour[ModelVital::InspiredOxygenFraction] =
+        block[ModelVital::InspiredOxygenFraction] =
             *m_isOnSupplementalOxygen ? SupplementalOxygenFraction : RoomAirOxygenFraction;
     }
-    m_hours.push_back(hour);
+    m_blocks.push_back(block);
     if(m_repository)
     {
-        m_repository->saveHour(hour);
+        m_repository->saveBlock(block);
     }
 }
 
 void DeteriorationForecast::requestRun(qint64 at)
 {
-    // uma execução ainda sem resposta (modelo lento) não é sobreposta: a hora seguinte a cobre
+    // uma execução ainda sem resposta (modelo lento) não é sobreposta: o bloco seguinte a cobre
     if(!m_predictor || m_pendingRunAt)
     {
         return;
@@ -176,7 +189,7 @@ void DeteriorationForecast::requestRun(qint64 at)
     const std::weak_ptr<int> generation = m_shiftGeneration;
     const int requestedGeneration = *m_shiftGeneration;
     m_predictor->predict(
-        m_hours,
+        SlidingHours::endingAt(m_blocks, *m_shiftStartedAt, at),
         [this, generation, requestedGeneration, at](const DeteriorationPrediction& prediction) {
             const std::shared_ptr<int> current = generation.lock();
             if(!current || *current != requestedGeneration)
@@ -209,6 +222,14 @@ void DeteriorationForecast::rememberRun(const Run& run)
         m_previousProbability = m_lastRun->probability;
     }
     m_lastRun = run;
+}
+
+qint64 DeteriorationForecast::nextRunAt() const
+{
+    return std::max(
+        m_currentBlockStart + BlockMilliseconds,
+        shiftStartedAt() + FirstRunHours * HourMilliseconds
+    );
 }
 
 qint64 DeteriorationForecast::earliestResultAt() const

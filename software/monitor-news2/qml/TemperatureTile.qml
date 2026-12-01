@@ -1,7 +1,8 @@
 import QtQuick
 import MonitorNews2
 
-// Temperatura: sensor 1-Wire separado, continua mesmo sem contato no dedo.
+// Temperatura: sensor 1-Wire separado, continua mesmo sem contato no dedo. Aparece junto com os
+// outros valores, depois do primeiro minuto de medição.
 Box {
     id: tile
 
@@ -65,7 +66,7 @@ Box {
         UiText {
             anchors.left: parent.left
             anchors.bottom: parent.bottom
-            text: "sensor axilar · ao vivo"
+            text: Monitor.vitals.temperatureNote
             color: Theme.dim
         }
     }

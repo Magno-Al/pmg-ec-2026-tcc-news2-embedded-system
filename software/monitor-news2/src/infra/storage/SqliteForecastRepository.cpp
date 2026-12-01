@@ -60,9 +60,9 @@ std::unique_ptr<SqliteForecastRepository> SqliteForecastRepository::open(
             QStringLiteral("CREATE TABLE IF NOT EXISTS shift ("
                            "id INTEGER PRIMARY KEY, started_at INTEGER NOT NULL, "
                            "finished_at INTEGER)"),
-            QStringLiteral("CREATE TABLE IF NOT EXISTS hour ("
+            QStringLiteral("CREATE TABLE IF NOT EXISTS block ("
                            "shift_id INTEGER NOT NULL REFERENCES shift(id), "
-                           "hour_start INTEGER NOT NULL, respiratory_rate REAL, "
+                           "block_start INTEGER NOT NULL, respiratory_rate REAL, "
                            "oxygen_saturation REAL, systolic_pressure REAL, heart_rate REAL, "
                            "temperature REAL, inspired_oxygen_fraction REAL)"),
             QStringLiteral("CREATE TABLE IF NOT EXISTS run ("
@@ -132,7 +132,7 @@ void SqliteForecastRepository::finishShift()
     execute(query);
 }
 
-void SqliteForecastRepository::saveHour(const HourlyVitals& hour)
+void SqliteForecastRepository::saveBlock(const VitalsBlock& block)
 {
     const std::optional<qint64> shiftId = openShiftId();
     if(!shiftId)
@@ -141,15 +141,15 @@ void SqliteForecastRepository::saveHour(const HourlyVitals& hour)
     }
     QSqlQuery query(QSqlDatabase::database(m_connectionName));
     query.prepare(QStringLiteral(
-        "INSERT INTO hour (shift_id, hour_start, respiratory_rate, oxygen_saturation, "
+        "INSERT INTO block (shift_id, block_start, respiratory_rate, oxygen_saturation, "
         "systolic_pressure, heart_rate, temperature, inspired_oxygen_fraction) "
         "VALUES (?, ?, ?, ?, ?, ?, ?, ?)"
     ));
     query.addBindValue(*shiftId);
-    query.addBindValue(hour.hourStart);
+    query.addBindValue(block.start);
     for(ModelVital vital : AllModelVitals)
     {
-        query.addBindValue(toVariant(hour[vital]));
+        query.addBindValue(toVariant(block[vital]));
     }
     execute(query);
 }
@@ -196,21 +196,21 @@ std::optional<StoredShift> SqliteForecastRepository::openShift() const
     {
         columns << QLatin1String(column);
     }
-    QSqlQuery hours(database);
-    hours.prepare(QStringLiteral("SELECT hour_start, %1 FROM hour WHERE shift_id = ? "
-                                 "ORDER BY hour_start").arg(columns.join(QStringLiteral(", "))));
-    hours.addBindValue(*shiftId);
-    if(execute(hours))
+    QSqlQuery blocks(database);
+    blocks.prepare(QStringLiteral("SELECT block_start, %1 FROM block WHERE shift_id = ? "
+                                  "ORDER BY block_start").arg(columns.join(QStringLiteral(", "))));
+    blocks.addBindValue(*shiftId);
+    if(execute(blocks))
     {
-        while(hours.next())
+        while(blocks.next())
         {
-            HourlyVitals hour;
-            hour.hourStart = hours.value(0).toLongLong();
+            VitalsBlock block;
+            block.start = blocks.value(0).toLongLong();
             for(ModelVital vital : AllModelVitals)
             {
-                hour[vital] = toOptional(hours.value(1 + int(vital)));
+                block[vital] = toOptional(blocks.value(1 + int(vital)));
             }
-            shift.hours.push_back(hour);
+            shift.blocks.push_back(block);
         }
     }
 

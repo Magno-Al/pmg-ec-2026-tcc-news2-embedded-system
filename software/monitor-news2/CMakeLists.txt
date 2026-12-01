@@ -68,8 +68,10 @@ add_library(monitor_core STATIC
     src/domain/vital-signs/VitalSignsSource.h
     src/domain/alarm/AlarmIndicator.h
     src/domain/prediction/HourlyVitals.h
-    src/domain/prediction/HourlyVitalsAggregator.h
-    src/domain/prediction/HourlyVitalsAggregator.cpp
+    src/domain/prediction/VitalsBlockAggregator.h
+    src/domain/prediction/VitalsBlockAggregator.cpp
+    src/domain/prediction/SlidingHours.h
+    src/domain/prediction/SlidingHours.cpp
     src/domain/prediction/DeteriorationPredictor.h
     src/domain/prediction/ForecastRepository.h
     src/application/monitoring/VitalSignsMonitor.h
@@ -209,3 +211,5 @@ add_monitor_test(tst_pythonprocesspredictor)
 add_monitor_test(tst_deteriorationforecast)
 add_monitor_test(tst_sqliteforecastrepository)
 add_monitor_test(tst_monitoringsession)
+add_monitor_test(tst_slidinghours)
+add_monitor_test(tst_vitalsignsmonitor)

@@ -6,8 +6,8 @@
 
 #include <memory>
 
-// Plantão, horas fechadas e predições num arquivo SQLite. Um plantão finalizado continua no
-// arquivo (finished_at preenchido), mas não é mais o plantão aberto.
+// Plantão, blocos de 5 min fechados e predições num arquivo SQLite. Um plantão finalizado
+// continua no arquivo (finished_at preenchido), mas não é mais o plantão aberto.
 class SqliteForecastRepository : public ForecastRepository
 {
 public:
@@ -17,7 +17,7 @@ public:
 
     void startShift(qint64 startedAt) override;
     void finishShift() override;
-    void saveHour(const HourlyVitals& hour) override;
+    void saveBlock(const VitalsBlock& block) override;
     void saveRun(const ForecastRun& run) override;
     std::optional<StoredShift> openShift() const override;
 

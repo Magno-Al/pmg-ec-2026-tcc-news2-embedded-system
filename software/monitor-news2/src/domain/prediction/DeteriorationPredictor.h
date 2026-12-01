@@ -8,7 +8,7 @@
 #include <optional>
 #include <vector>
 
-// Resultado de uma execução do modelo para a última hora do plantão.
+// Resultado de uma execução do modelo para a última hora corrida do plantão.
 struct DeteriorationPrediction
 {
     // probabilidade, de 0 a 1, de o NEWS2 atingir 5 ou mais nas próximas horas do horizonte;
@@ -22,8 +22,9 @@ struct DeteriorationPrediction
     QString error;
 };
 
-// Fronteira com o modelo de predição do machine_learning (XGBoost). Recebe todas as horas do
-// plantão, em ordem, e responde depois, de forma assíncrona: o modelo roda fora do app.
+// Fronteira com o modelo de predição do machine_learning (XGBoost). Recebe as horas completas
+// do plantão que terminam no instante da execução, em ordem, e responde depois, de forma
+// assíncrona: o modelo roda fora do app.
 class DeteriorationPredictor
 {
 public:

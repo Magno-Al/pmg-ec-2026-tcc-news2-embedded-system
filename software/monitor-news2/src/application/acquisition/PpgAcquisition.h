@@ -18,11 +18,10 @@ class PpgSensor;
 //
 // Lê o sensor (PpgSensor) a cada 40 ms. As amostras na taxa do sensor (100 Hz no MAX30102) vão
 // para o pipeline (MSPTD), que dá a FC; a média delas a 25 Hz vai para o PpgProcessor, que
-// decide o contato do dedo, gera as curvas e calcula SpO₂ e FR (e a FC dos primeiros ~35 s,
-// até a janela do pipeline fechar). Escolha pela comparação na BIDMC e no sensor real
-// (comparativo.md): o pipeline erra menos a FC, e o PpgProcessor a FR, sem o falso 6–7 irpm das
-// ondas de Mayer. As curvas vão para os LiveSignalBuffer a cada amostra e FC/SpO₂/FR são
-// publicadas uma vez por segundo, com 0 quando ainda não há leitura. FC e FR são corrigidas
+// decide o contato do dedo, gera as curvas e calcula SpO₂ e FR. Escolha pela comparação na
+// BIDMC e no sensor real (comparativo.md): o pipeline erra menos a FC, e o PpgProcessor a FR,
+// sem o falso 6–7 irpm das ondas de Mayer. As curvas vão para os LiveSignalBuffer a cada
+// amostra e FC/SpO₂/FR são publicadas uma vez por segundo, com 0 quando ainda não há leitura. FC e FR são corrigidas
 // pela taxa real do sensor (~1% abaixo da nominal no MAX30102). Sem amostras por 3 s, ou com
 // falha de comunicação, o sensor é reaberto.
 class PpgAcquisition : public QObject

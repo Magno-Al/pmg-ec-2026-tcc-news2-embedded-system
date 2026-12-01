@@ -206,17 +206,9 @@ void PpgAcquisition::publishReading()
     {
         return;
     }
-    std::optional<double> heartRate;
-    if(const auto value = m_processor.heartRate())
-    {
-        heartRate = *value;
-    }
-    // a FC do pipeline na taxa do sensor substitui a do PpgProcessor assim que fecha (~35 s
-    // de contato)
-    if(const auto precise = m_heartRateEstimator.preciseHeartRate())
-    {
-        heartRate = precise;
-    }
+    // a FC é só a do pipeline na taxa do sensor (fecha com ~35 s de contato); a do PpgProcessor
+    // serve apenas aos cálculos internos dele
+    std::optional<double> heartRate = m_heartRateEstimator.preciseHeartRate();
     std::optional<double> respiratoryRate;
     if(const auto value = m_processor.respiratoryRate())
     {

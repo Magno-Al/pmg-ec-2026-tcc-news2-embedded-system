@@ -1,8 +1,9 @@
 # Preditor de deterioração
 
-O app roda a predição com o código Python do `machine_learning`, sem tradução: a cada hora
-fechada do plantão ele inicia `python3 predict_shift.py`, manda as horas pelo stdin, lê o
-resultado no stdout e o processo encerra (`src/infra/prediction/PythonProcessPredictor`).
+O app roda a predição com o código Python do `machine_learning`, sem tradução: a cada bloco de
+5 min fechado, a partir de 1 h de plantão, ele inicia `python3 predict_shift.py`, manda as horas
+pelo stdin, lê o resultado no stdout e o processo encerra
+(`src/infra/prediction/PythonProcessPredictor`).
 
 | Arquivo | Origem |
 |---|---|
@@ -19,8 +20,9 @@ echo '{"horas": [
 # {"probabilidade": 0.8708950281143188, "alerta": true, "limiar": 0.45851194858551025, ...}
 ```
 
-Uma leitura por hora do plantão, em ordem, com `null` para o sinal vital não medido na hora
-(o `StreamingNews2Predictor` repete o último valor, como no treino). Sem as horas t e t-1
+Uma leitura por hora, em ordem, com `null` para o sinal vital não medido na hora (o
+`StreamingNews2Predictor` repete o último valor, como no treino). As horas são corridas: a
+última termina no instante da execução, e cada uma vale a mediana dos blocos de 5 min dela. Sem as horas t e t-1
 completas, a saída é `{"probabilidade": null, "faltando": [...]}`; em erro, mensagem no stderr e
 código 1.
 

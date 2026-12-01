@@ -11,8 +11,9 @@ class AlarmIndicator;
 
 // O monitoramento de um leito: liga os casos de uso às leituras dos sensores, aos comandos da
 // enfermagem e ao relógio. A cada tique fecha o NEWS2 de 30 em 30 s, grava uma amostra dos
-// sinais por minuto no plantão e pede a predição a cada hora fechada; registra no log do
-// plantão as mudanças de escore, os alarmes, o sensor e a predição; e acende LED e buzzer.
+// sinais por minuto no plantão e pede a predição a cada bloco de 5 min fechado; registra no
+// log do plantão as mudanças de escore, os alarmes, o sensor e a predição; e acende LED e
+// buzzer. As leituras do primeiro minuto de cada contato do dedo não entram (VitalSignsMonitor).
 class MonitoringSession
 {
 public:

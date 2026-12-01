@@ -1,8 +1,8 @@
 import QtQuick
 import MonitorNews2
 
-// Cobre a curva sem o dedo no sensor: "AGUARDANDO DEDO" antes do primeiro contato, "SEM SINAL"
-// com a hora da última leitura depois.
+// Cobre a curva sem leitura válida: "AGUARDANDO DEDO" antes do primeiro contato, "MEDINDO" no
+// primeiro minuto de cada contato e "SEM SINAL", com a hora da última leitura, sem o dedo.
 Rectangle {
     id: overlay
 
@@ -22,7 +22,8 @@ Rectangle {
 
         UiText {
             id: noSignal
-            text: Monitor.vitals.isWaitingForFinger ? "AGUARDANDO DEDO" : "SEM SINAL"
+            text: Monitor.vitals.isWaitingForFinger ? "AGUARDANDO DEDO"
+                  : Monitor.vitals.isMeasuring ? "MEDINDO" : "SEM SINAL"
             font.pixelSize: 22
             font.bold: true
         }
@@ -30,7 +31,8 @@ Rectangle {
         UiText {
             anchors.baseline: noSignal.baseline
             text: Monitor.vitals.isWaitingForFinger ? "posicione o dedo no sensor"
-                                                    : overlay.lastReadingText
+                  : Monitor.vitals.isMeasuring ? Monitor.vitals.measuringText
+                  : overlay.lastReadingText
             font.pixelSize: 17
             color: Theme.soft
         }
