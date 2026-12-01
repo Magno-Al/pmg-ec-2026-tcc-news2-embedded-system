@@ -6,7 +6,7 @@ Os dois métodos de cálculo de FC, SpO₂ e FR a partir do PPG do MAX30102, com
 o app passou a usar uma combinação fixa: FC pelo ppg-pipeline a 100 Hz; SpO₂, FR, contato e
 curvas pelo PpgProcessor.
 
-- **PpgProcessor**: `software/monitor-news2/src/core/PpgProcessor.{h,cpp}`
+- **PpgProcessor**: `software/monitor-news2/src/domain/ppg/PpgProcessor.{h,cpp}`
 - **ppg-pipeline**: `software/ppg-pipeline` (no app, via `PipelineVitalsEstimator`)
 
 ## Visão geral

@@ -1,4 +1,4 @@
-#include "core/News2Score.h"
+#include "domain/news2/News2Score.h"
 
 #include <QTest>
 

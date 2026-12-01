@@ -1,6 +1,6 @@
 # Validação no equipamento da leitura do MAX30102 a 100 Hz por i2c-dev
 
-O app lê o MAX30102 pela `/dev/i2c-1` (i2c-dev, `software/monitor-news2/src/sensors/Max30102.cpp`).
+O app lê o MAX30102 pela `/dev/i2c-1` (i2c-dev, `software/monitor-news2/src/infra/max30102/Max30102.cpp`).
 Ele configura o chip a 400 Hz internos, com média de 4 na FIFO, ou seja, 100 amostras/s. As
 amostras de 100 Hz vão para o ppg-pipeline (FC), e a média de cada 4, a 25 Hz,
 vai para o `PpgProcessor`. O app também conta as amostras que o chip descarta quando a FIFO enche

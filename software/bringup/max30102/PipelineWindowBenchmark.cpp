@@ -10,7 +10,7 @@
 // Uso: pipeline-window-benchmark [minutos de sinal, padrão 10]
 // Compilar em Release (-O2/-O3 e -DNDEBUG): ver README.md desta pasta.
 
-#include "core/PipelineVitalsEstimator.h"
+#include "domain/ppg/PipelineVitalsEstimator.h"
 
 #include "SyntheticPpg.h"
 

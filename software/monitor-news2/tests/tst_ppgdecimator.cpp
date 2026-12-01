@@ -1,4 +1,4 @@
-#include "core/PpgDecimator.h"
+#include "domain/ppg/PpgDecimator.h"
 
 #include <QTest>
 

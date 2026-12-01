@@ -15,55 +15,55 @@ find_package(Qt6 6.5 REQUIRED COMPONENTS Core Gui Qml Quick Test)
 qt_standard_project_setup(REQUIRES 6.5)
 
 add_library(monitor_core STATIC
-    src/core/News2Score.h
-    src/core/News2Score.cpp
-    src/core/VitalSigns.h
-    src/core/PatientSession.h
-    src/core/AlarmPolicy.h
-    src/core/AlarmPolicy.cpp
-    src/core/TimeFormat.h
-    src/core/TimeFormat.cpp
-    src/core/SpokenNumber.h
-    src/core/SpokenNumber.cpp
-    src/core/TrendTracker.h
-    src/core/TrendTracker.cpp
-    src/core/Biquad.h
-    src/core/PpgProcessor.h
-    src/core/PpgProcessor.cpp
-    src/core/LiveSignalBuffer.h
-    src/core/LiveSignalBuffer.cpp
-    src/core/PipelineVitalsEstimator.h
-    src/core/PipelineVitalsEstimator.cpp
-    src/core/PpgDecimator.h
-    src/core/PpgDecimator.cpp
+    src/domain/news2/News2Score.h
+    src/domain/news2/News2Score.cpp
+    src/domain/vital-signs/VitalSigns.h
+    src/domain/patient/PatientSession.h
+    src/domain/alarm/AlarmPolicy.h
+    src/domain/alarm/AlarmPolicy.cpp
+    src/presentation/formatting/TimeFormat.h
+    src/presentation/formatting/TimeFormat.cpp
+    src/presentation/formatting/SpokenNumber.h
+    src/presentation/formatting/SpokenNumber.cpp
+    src/domain/vital-signs/TrendTracker.h
+    src/domain/vital-signs/TrendTracker.cpp
+    src/domain/ppg/Biquad.h
+    src/domain/ppg/PpgProcessor.h
+    src/domain/ppg/PpgProcessor.cpp
+    src/application/monitoring/LiveSignalBuffer.h
+    src/application/monitoring/LiveSignalBuffer.cpp
+    src/domain/ppg/PipelineVitalsEstimator.h
+    src/domain/ppg/PipelineVitalsEstimator.cpp
+    src/domain/ppg/PpgDecimator.h
+    src/domain/ppg/PpgDecimator.cpp
     # lógica da FIFO do MAX30102 sem acesso ao barramento: entra também no PC, para os testes
-    src/sensors/Max30102Fifo.h
-    src/sensors/Max30102Fifo.cpp
-    src/sensors/Ds18b20Thermometer.h
-    src/sensors/Ds18b20Thermometer.cpp
-    src/devices/VitalSignsSource.h
-    src/devices/AlarmIndicator.h
-    src/prediction/DeteriorationPredictor.h
-    src/mock/MockVitalSignsSource.h
-    src/mock/MockVitalSignsSource.cpp
-    src/mock/MockDeteriorationPredictor.h
-    src/mock/MockDeteriorationPredictor.cpp
-    src/mock/ConsoleAlarmIndicator.h
-    src/mock/ConsoleAlarmIndicator.cpp
-    src/mock/MockScenario.h
-    src/mock/MockScenario.cpp
+    src/infra/max30102/Max30102Fifo.h
+    src/infra/max30102/Max30102Fifo.cpp
+    src/infra/ds18b20/Ds18b20Thermometer.h
+    src/infra/ds18b20/Ds18b20Thermometer.cpp
+    src/domain/vital-signs/VitalSignsSource.h
+    src/domain/alarm/AlarmIndicator.h
+    src/domain/prediction/DeteriorationPredictor.h
+    src/infra/simulation/MockVitalSignsSource.h
+    src/infra/simulation/MockVitalSignsSource.cpp
+    src/infra/simulation/MockDeteriorationPredictor.h
+    src/infra/simulation/MockDeteriorationPredictor.cpp
+    src/infra/alarm/ConsoleAlarmIndicator.h
+    src/infra/alarm/ConsoleAlarmIndicator.cpp
+    src/infra/simulation/MockScenario.h
+    src/infra/simulation/MockScenario.cpp
 )
 target_include_directories(monitor_core PUBLIC src)
 target_link_libraries(monitor_core PUBLIC Qt6::Core ppg_pipeline)
 
 if(MONITOR_NEWS2_HARDWARE)
     target_sources(monitor_core PRIVATE
-        src/sensors/Max30102.h
-        src/sensors/Max30102.cpp
-        src/sensors/Max30102Acquisition.h
-        src/sensors/Max30102Acquisition.cpp
-        src/sensors/Max30102VitalSignsSource.h
-        src/sensors/Max30102VitalSignsSource.cpp
+        src/infra/max30102/Max30102.h
+        src/infra/max30102/Max30102.cpp
+        src/infra/max30102/Max30102Acquisition.h
+        src/infra/max30102/Max30102Acquisition.cpp
+        src/infra/max30102/Max30102VitalSignsSource.h
+        src/infra/max30102/Max30102VitalSignsSource.cpp
     )
     target_compile_definitions(monitor_core PUBLIC MONITOR_NEWS2_HARDWARE)
 endif()
@@ -76,18 +76,18 @@ qt_add_qml_module(monitor-news2
     URI MonitorNews2
     VERSION 1.0
     SOURCES
-        src/app/MonitorController.h
-        src/app/MonitorController.cpp
-        src/app/PressureEntry.h
-        src/app/PressureEntry.cpp
-        src/ui/WaveformItem.h
-        src/ui/WaveformItem.cpp
-        src/ui/TrendPlotItem.h
-        src/ui/TrendPlotItem.cpp
-        src/ui/HatchItem.h
-        src/ui/HatchItem.cpp
-        src/ui/FrameItem.h
-        src/ui/FrameItem.cpp
+        src/presentation/controllers/MonitorController.h
+        src/presentation/controllers/MonitorController.cpp
+        src/presentation/controllers/PressureEntry.h
+        src/presentation/controllers/PressureEntry.cpp
+        src/presentation/components/WaveformItem.h
+        src/presentation/components/WaveformItem.cpp
+        src/presentation/components/TrendPlotItem.h
+        src/presentation/components/TrendPlotItem.cpp
+        src/presentation/components/HatchItem.h
+        src/presentation/components/HatchItem.cpp
+        src/presentation/components/FrameItem.h
+        src/presentation/components/FrameItem.cpp
     QML_FILES
         qml/Main.qml
         qml/Theme.qml
@@ -125,7 +125,7 @@ qt_add_qml_module(monitor-news2
         fonts/IBMPlexMono-SemiBold.ttf
 )
 
-target_include_directories(monitor-news2 PRIVATE src/app src/ui)
+target_include_directories(monitor-news2 PRIVATE src/presentation/controllers src/presentation/components)
 target_link_libraries(monitor-news2 PRIVATE monitor_core Qt6::Gui Qt6::Quick)
 
 # exporta FC/FR do PpgProcessor no formato do ppg-pipeline, para a validação nas bases públicas

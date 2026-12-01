@@ -6,7 +6,7 @@ resultado, o app usa a FC do pipeline e a SpO₂/FR do PpgProcessor):
 
 - **pipeline**: o método deste diretório (MSPTD + Smart Fusion de Karlen; ver `../../README.md`);
 - **processor**: o `PpgProcessor` do app (picos com limiar adaptativo; FR pela soma dos espectros
-  das três modulações; ver `software/monitor-news2/src/core/PpgProcessor.h`).
+  das três modulações; ver `software/monitor-news2/src/domain/ppg/PpgProcessor.h`).
 
 Esta comparação usa o mesmo protocolo de validação do pipeline (`../bidmc/run_bidmc_validation.py`,
 fases 2 e 3) para os dois métodos.

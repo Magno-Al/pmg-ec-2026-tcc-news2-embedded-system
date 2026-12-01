@@ -83,17 +83,28 @@ A imagem sobe o app no boot, em tela cheia (`/etc/init.d/S99monitor-news2`), com
 
 ## Organização
 
+O código segue camadas, com a dependência sempre apontando para dentro:
+`presentation` → `application` → `domain` ← `infra`. O `domain` declara as interfaces
+(`VitalSignsSource`, `AlarmIndicator`, `DeteriorationPredictor`) e a `infra` as implementa.
+
 | Pasta | Conteúdo |
 |---|---|
-| `src/core` | NEWS2, alarme, sessão, `PpgProcessor` e `PipelineVitalsEstimator` (FC, SpO₂, FR) |
-| `src/devices` | interfaces `VitalSignsSource` (MAX30102 + DS18B20) e `AlarmIndicator` (LED/buzzer) |
-| `src/prediction` | interface `DeteriorationPredictor` (XGBoost, NEWS2 ≥ 5 em 6 h) |
-| `src/mock` | implementações simuladas e os sinais de partida do leito 14-B |
-| `src/sensors` | MAX30102 (i2c-dev), `Max30102VitalSignsSource` e `Ds18b20Thermometer` |
-| `src/app` | `MonitorController` (view-model exposto ao QML como `Monitor`) e `PressureEntry` |
-| `src/ui` | itens C++ de desenho: curva em varredura, tendência, hachura, borda tracejada/dupla |
-| `qml` | telas: Monitoramento, Registro de PA/O₂, Evolução, Plantão, ajuda da predição |
-| `tests` | Qt Test do NEWS2, do alarme, do número por extenso e do processamento do PPG |
+| `src/domain/vital-signs` | `VitalSigns`, `TrendTracker` e a interface `VitalSignsSource` |
+| `src/domain/ppg` | processamento do PPG: `PpgProcessor`, `PipelineVitalsEstimator`, filtros |
+| `src/domain/news2` | tabela e níveis de resposta do NEWS2 |
+| `src/domain/alarm` | `AlarmPolicy` e a interface `AlarmIndicator` (LED/buzzer) |
+| `src/domain/patient` | `PatientSession`: registros do plantão |
+| `src/domain/prediction` | interface `DeteriorationPredictor` (NEWS2 ≥ 5 em 6 h) |
+| `src/application/monitoring` | `LiveSignalBuffer`: curvas da aquisição para a tela |
+| `src/infra/max30102` | MAX30102 por i2c-dev, thread de aquisição e a fonte real |
+| `src/infra/ds18b20` | `Ds18b20Thermometer` (1-Wire) |
+| `src/infra/simulation` | fontes simuladas para o PC e os sinais de partida do leito 14-B |
+| `src/infra/alarm` | `ConsoleAlarmIndicator` (LED/buzzer impressos no console) |
+| `src/presentation/controllers` | `MonitorController` (exposto ao QML como `Monitor`) e `PressureEntry` |
+| `src/presentation/components` | itens C++ de desenho: curva, tendência, hachura, borda |
+| `src/presentation/formatting` | horários, durações e números por extenso |
+| `qml`, `fonts` | telas e fontes da interface (presentation) |
+| `tests` | Qt Test do domínio, da aquisição e da infra |
 
 ## Plantão
 

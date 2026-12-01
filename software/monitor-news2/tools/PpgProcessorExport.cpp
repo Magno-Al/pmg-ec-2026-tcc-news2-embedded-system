@@ -10,7 +10,7 @@
 // O PpgProcessor trabalha a 25 Hz, a taxa que o MAX30102 entrega ao app; uma entrada com taxa
 // múltipla de 25 é reduzida por média de blocos, como a média de amostras do próprio sensor.
 
-#include "core/PpgProcessor.h"
+#include "domain/ppg/PpgProcessor.h"
 
 #include <cmath>
 #include <cstdio>

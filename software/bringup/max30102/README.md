@@ -21,7 +21,7 @@ $CXX -std=c++17 -O2 -Wall -Wextra -o $D/max30102-hr-test $D/Max30102HeartRateTes
 P=software/ppg-pipeline
 $CXX -std=c++17 -O2 -DNDEBUG -Wall -Wextra -Isoftware/monitor-news2/src -Isoftware/monitor-news2/tests \
     -I$P/include -o $D/pipeline-window-benchmark $D/PipelineWindowBenchmark.cpp \
-    software/monitor-news2/src/core/PipelineVitalsEstimator.cpp \
+    software/monitor-news2/src/domain/ppg/PipelineVitalsEstimator.cpp \
     $P/src/PPGBuffer.cpp $P/src/PPGFilter.cpp $P/src/PPGPeaks.cpp $P/src/PPGMsptdBeatDetector.cpp \
     $P/src/PPGHeartRate.cpp $P/src/PPGQuality.cpp $P/src/PPGSpO2.cpp \
     $P/src/PPGRespiratorySignal.cpp $P/src/PPGRespiratoryRate.cpp

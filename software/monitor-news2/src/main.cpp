@@ -1,11 +1,11 @@
-#include "app/MonitorController.h"
-#include "mock/ConsoleAlarmIndicator.h"
-#include "mock/MockDeteriorationPredictor.h"
-#include "mock/MockScenario.h"
-#include "mock/MockVitalSignsSource.h"
+#include "presentation/controllers/MonitorController.h"
+#include "infra/alarm/ConsoleAlarmIndicator.h"
+#include "infra/simulation/MockDeteriorationPredictor.h"
+#include "infra/simulation/MockScenario.h"
+#include "infra/simulation/MockVitalSignsSource.h"
 
 #ifdef MONITOR_NEWS2_HARDWARE
-#include "sensors/Max30102VitalSignsSource.h"
+#include "infra/max30102/Max30102VitalSignsSource.h"
 #endif
 
 #include <fcntl.h>

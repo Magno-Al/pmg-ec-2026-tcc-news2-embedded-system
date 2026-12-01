@@ -1,5 +1,5 @@
 #include "SyntheticPpg.h"
-#include "core/PipelineVitalsEstimator.h"
+#include "domain/ppg/PipelineVitalsEstimator.h"
 
 #include <QTest>
 

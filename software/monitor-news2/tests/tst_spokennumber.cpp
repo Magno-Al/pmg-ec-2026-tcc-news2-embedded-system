@@ -1,4 +1,4 @@
-#include "core/SpokenNumber.h"
+#include "presentation/formatting/SpokenNumber.h"
 
 #include <QTest>
 

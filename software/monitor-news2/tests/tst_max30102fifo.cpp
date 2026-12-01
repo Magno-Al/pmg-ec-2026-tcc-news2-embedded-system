@@ -1,4 +1,4 @@
-#include "sensors/Max30102Fifo.h"
+#include "infra/max30102/Max30102Fifo.h"
 
 #include <QTest>
 

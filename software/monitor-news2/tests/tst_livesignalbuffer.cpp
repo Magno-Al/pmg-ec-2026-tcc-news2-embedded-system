@@ -1,4 +1,4 @@
-#include "core/LiveSignalBuffer.h"
+#include "application/monitoring/LiveSignalBuffer.h"
 
 #include <QTest>
 

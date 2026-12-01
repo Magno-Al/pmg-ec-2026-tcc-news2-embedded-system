@@ -1,4 +1,4 @@
-#include "core/AlarmPolicy.h"
+#include "domain/alarm/AlarmPolicy.h"
 
 #include <QTest>
 

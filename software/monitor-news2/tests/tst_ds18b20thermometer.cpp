@@ -1,4 +1,4 @@
-#include "sensors/Ds18b20Thermometer.h"
+#include "infra/ds18b20/Ds18b20Thermometer.h"
 
 #include <QDir>
 #include <QFile>

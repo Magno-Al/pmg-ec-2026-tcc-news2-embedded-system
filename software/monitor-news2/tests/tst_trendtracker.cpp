@@ -1,4 +1,4 @@
-#include "core/TrendTracker.h"
+#include "domain/vital-signs/TrendTracker.h"
 
 #include <QTest>
 
