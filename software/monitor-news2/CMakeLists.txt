@@ -10,7 +10,7 @@ option(MONITOR_NEWS2_HARDWARE "Usa os sensores reais em vez dos mocks" OFF)
 
 add_subdirectory(../ppg-pipeline ppg-pipeline)
 
-find_package(Qt6 6.5 REQUIRED COMPONENTS Core Gui Qml Quick Test)
+find_package(Qt6 6.5 REQUIRED COMPONENTS Core Gui Qml Quick Sql Test)
 
 qt_standard_project_setup(REQUIRES 6.5)
 
@@ -21,8 +21,8 @@ add_library(monitor_core STATIC
     src/domain/patient/PatientSession.h
     src/domain/alarm/AlarmPolicy.h
     src/domain/alarm/AlarmPolicy.cpp
-    src/presentation/formatting/TimeFormat.h
-    src/presentation/formatting/TimeFormat.cpp
+    src/application/formatting/TimeFormat.h
+    src/application/formatting/TimeFormat.cpp
     src/presentation/formatting/SpokenNumber.h
     src/presentation/formatting/SpokenNumber.cpp
     src/domain/vital-signs/TrendTracker.h
@@ -67,18 +67,37 @@ add_library(monitor_core STATIC
     src/infra/ds18b20/Ds18b20Thermometer.cpp
     src/domain/vital-signs/VitalSignsSource.h
     src/domain/alarm/AlarmIndicator.h
+    src/domain/prediction/HourlyVitals.h
+    src/domain/prediction/HourlyVitalsAggregator.h
+    src/domain/prediction/HourlyVitalsAggregator.cpp
+    src/domain/prediction/PredictionFeatures.h
+    src/domain/prediction/PredictionFeatureBuilder.h
+    src/domain/prediction/PredictionFeatureBuilder.cpp
     src/domain/prediction/DeteriorationPredictor.h
+    src/domain/prediction/ForecastRepository.h
+    src/application/monitoring/VitalSignsMonitor.h
+    src/application/monitoring/VitalSignsMonitor.cpp
+    src/application/scoring/News2Assessment.h
+    src/application/scoring/News2Assessment.cpp
+    src/application/shift/ShiftRecord.h
+    src/application/shift/ShiftRecord.cpp
+    src/application/prediction/DeteriorationForecast.h
+    src/application/prediction/DeteriorationForecast.cpp
+    src/application/session/MonitoringSession.h
+    src/application/session/MonitoringSession.cpp
+    src/infra/prediction/XgboostJsonPredictor.h
+    src/infra/prediction/XgboostJsonPredictor.cpp
+    src/infra/storage/SqliteForecastRepository.h
+    src/infra/storage/SqliteForecastRepository.cpp
     src/infra/simulation/MockVitalSignsSource.h
     src/infra/simulation/MockVitalSignsSource.cpp
-    src/infra/simulation/MockDeteriorationPredictor.h
-    src/infra/simulation/MockDeteriorationPredictor.cpp
     src/infra/alarm/ConsoleAlarmIndicator.h
     src/infra/alarm/ConsoleAlarmIndicator.cpp
     src/infra/simulation/MockScenario.h
     src/infra/simulation/MockScenario.cpp
 )
 target_include_directories(monitor_core PUBLIC src)
-target_link_libraries(monitor_core PUBLIC Qt6::Core ppg_pipeline)
+target_link_libraries(monitor_core PUBLIC Qt6::Core Qt6::Sql ppg_pipeline)
 
 if(MONITOR_NEWS2_HARDWARE)
     target_sources(monitor_core PRIVATE
@@ -147,6 +166,15 @@ qt_add_qml_module(monitor-news2
         fonts/IBMPlexMono-SemiBold.ttf
 )
 
+# modelo de predição embutido no executável, em :/model (model/README.md)
+qt_add_resources(monitor-news2 "prediction_model"
+    PREFIX "/model"
+    BASE model
+    FILES
+        model/xgb_news2.json
+        model/metadata.json
+)
+
 target_include_directories(monitor-news2 PRIVATE src/presentation/controllers src/presentation/components)
 target_link_libraries(monitor-news2 PRIVATE monitor_core Qt6::Gui Qt6::Quick)
 
@@ -159,6 +187,10 @@ enable_testing()
 function(add_monitor_test name)
     add_executable(${name} tests/${name}.cpp)
     target_link_libraries(${name} PRIVATE monitor_core Qt6::Test)
+    # tests/data e model/ são lidos direto do código-fonte
+    target_compile_definitions(${name} PRIVATE
+        MONITOR_NEWS2_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}"
+    )
     add_test(NAME ${name} COMMAND ${name})
 endfunction()
 
@@ -174,3 +206,8 @@ add_monitor_test(tst_ppgdecimator)
 add_monitor_test(tst_livesignalbuffer)
 add_monitor_test(tst_ppgacquisition)
 add_monitor_test(tst_ppgestimators)
+add_monitor_test(tst_xgboostpredictor)
+add_monitor_test(tst_predictionfeaturebuilder)
+add_monitor_test(tst_deteriorationforecast)
+add_monitor_test(tst_sqliteforecastrepository)
+add_monitor_test(tst_monitoringsession)

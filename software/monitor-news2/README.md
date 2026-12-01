@@ -85,38 +85,81 @@ A imagem sobe o app no boot, em tela cheia (`/etc/init.d/S99monitor-news2`), com
 
 O código segue camadas, com a dependência sempre apontando para dentro:
 `presentation` → `application` → `domain` ← `infra`. O `domain` declara as interfaces
-(`VitalSignsSource`, `AlarmIndicator`, `DeteriorationPredictor`) e a `infra` as implementa.
+(`PpgSensor`, `VitalSignsSource`, `AlarmIndicator`, `DeteriorationPredictor`,
+`ForecastRepository`) e a `infra` as implementa; `src/main.cpp` monta as peças. Os diagramas e
+as decisões estão em `../../docs/arquitetura.md`.
 
 | Pasta | Conteúdo |
 |---|---|
 | `src/domain/vital-signs` | `VitalSigns`, `TrendTracker` e a interface `VitalSignsSource` |
 | `src/domain/ppg` | PPG: interface `PpgSensor`, contato do dedo, onda de pulso, estimadores de FC, SpO₂ e FR, `PipelineVitalsEstimator` |
 | `src/domain/news2` | tabela e níveis de resposta do NEWS2 |
-| `src/domain/alarm` | `AlarmPolicy` e a interface `AlarmIndicator` (LED/buzzer) |
+| `src/domain/alarm` | `AlarmPolicy` (silenciamento, LED e buzzer) e a interface `AlarmIndicator` |
 | `src/domain/patient` | `PatientSession`: registros do plantão |
-| `src/domain/prediction` | interface `DeteriorationPredictor` (NEWS2 ≥ 5 em 6 h) |
+| `src/domain/prediction` | leituras horárias, montagem das 21 features e as interfaces `DeteriorationPredictor` e `ForecastRepository` |
 | `src/application/acquisition` | `PpgAcquisition`: leitura do sensor e cálculo, na thread própria |
-| `src/application/monitoring` | `PpgProcessor` (liga as peças do PPG), curvas da tela e `LiveSignalBuffer` |
+| `src/application/monitoring` | `PpgProcessor` (liga as peças do PPG), curvas da tela, `LiveSignalBuffer` e `VitalSignsMonitor` (estado ao vivo) |
+| `src/application/scoring` | `News2Assessment`: snapshot do NEWS2, alarme clínico e silenciamento |
+| `src/application/shift` | `ShiftRecord`: plantão, log de eventos e registros manuais |
+| `src/application/prediction` | `DeteriorationForecast`: horas do plantão, execução do modelo e retomada após reinício |
+| `src/application/session` | `MonitoringSession`: liga os casos de uso às leituras, aos comandos e ao relógio |
+| `src/application/formatting` | horários e durações em texto |
 | `src/infra/max30102` | MAX30102 por i2c-dev (implementa `PpgSensor`) e a fonte real do equipamento |
-| `src/infra/trace` | traço de depuração da aquisição em CSV |
 | `src/infra/ds18b20` | `Ds18b20Thermometer` (1-Wire) |
-| `src/infra/simulation` | fontes simuladas para o PC e os sinais de partida do leito 14-B |
+| `src/infra/prediction` | `XgboostJsonPredictor`: inferência do XGBoost em C++ |
+| `src/infra/storage` | `SqliteForecastRepository`: plantão e horas da predição em SQLite |
+| `src/infra/trace` | traço de depuração da aquisição em CSV |
+| `src/infra/simulation` | fonte simulada para o PC e os sinais de partida do leito 14-B |
 | `src/infra/alarm` | `ConsoleAlarmIndicator` (LED/buzzer impressos no console) |
-| `src/presentation/controllers` | `MonitorController` (exposto ao QML como `Monitor`) e `PressureEntry` |
+| `src/presentation/controllers` | `MonitorController` (view-model exposto ao QML como `Monitor`) e `PressureEntry` |
 | `src/presentation/components` | itens C++ de desenho: curva, tendência, hachura, borda |
-| `src/presentation/formatting` | horários, durações e números por extenso |
+| `src/presentation/formatting` | números por extenso |
 | `qml`, `fonts` | telas e fontes da interface (presentation) |
-| `tests` | Qt Test do domínio, da aquisição e da infra |
+| `model` | o XGBoost exportado pelo `machine_learning`, embutido no executável |
+| `tests` | Qt Test de cada camada; `tests/data`, valores de referência da predição |
+| `tools` | exportação do `PpgProcessor` para a validação e geração dos dados de teste da predição |
 
 ## Plantão
 
 O monitor abre sem plantão: sinais vitais e NEWS2 aparecem ao vivo, mas nada é registrado e
 a Evolução fica desabilitada. **Iniciar plantão** (tela Plantão) começa o log de eventos, o
-histórico do NEWS2, a evolução e a janela de 6 h da predição. **Finalizar plantão** (segurar
-2 s) apaga tudo do paciente — inclusive PA/O₂ registrada — para o próximo começar do zero.
+histórico do NEWS2, a evolução e a predição. **Finalizar plantão** (segurar 2 s) apaga tudo do
+paciente — inclusive PA/O₂ registrada — para o próximo começar do zero.
+
+## Predição de deterioração
+
+O modelo é o XGBoost do `machine_learning` (`model/`): probabilidade de o NEWS2 chegar a 5 ou
+mais em alguma das próximas 6 h. O app faz a inferência em C++ (`XgboostJsonPredictor`), sem
+Python, com a mesma probabilidade do XGBoost 3.3.0 do treino (`tst_xgboostpredictor`, 1000
+vetores, diferença < 10⁻⁶).
+
+- **Horas:** contadas a partir do início do plantão. Cada hora fecha com a mediana de cada sinal
+  vital medido nela, como as linhas do treino; a PA é a registrada na hora.
+- **Execução:** a cada hora fechada, com a hora atual e a anterior (21 features: valor, valor
+  1 h antes e variação de FR, SpO₂, PA, FC, temperatura, FiO₂ e NEWS2). A primeira sai 2 h
+  após o início, e só depois de a PA ter sido registrada ao menos uma vez.
+- **Valores ausentes:** como no treino, repetem o último valor conhecido; leitura fora da faixa
+  plausível do modelo conta como ausente (`PredictionFeatureBuilder`, conferido hora a hora com
+  o `news2Predictor.py` em `tst_predictionfeaturebuilder`).
+- **Alerta:** probabilidade a partir do limiar do `metadata.json` (0,459, escolhido para
+  revocação de 0,8 na validação).
+- **Persistência:** o início do plantão, as horas fechadas e as execuções ficam em
+  `forecast.sqlite` (`/root/.local/share/monitor-news2` no equipamento;
+  `MONITOR_NEWS2_DATA_DIR` troca a pasta). Se o equipamento reinicia no meio do plantão, ele é
+  retomado e a predição continua da hora seguinte, sem esperar duas horas novas. Os demais
+  registros do plantão (log, evolução, PA/O₂) não são gravados e recomeçam vazios.
+
+Pendências da predição:
+
+- **FiO₂:** o registro manual só diz "ar ambiente" ou "O₂ suplementar"; O₂ suplementar entra
+  como FiO₂ 0,28 (`DeteriorationForecast::SupplementalOxygenFraction`), valor provisório até o
+  registro pedir o fluxo ou a FiO₂.
+- **Temperatura no NEWS2 do treino:** a feature `news2` do modelo pontua a temperatura diferente
+  da tabela do Royal College of Physicians (≤ 35,0 °C vale 1, e não 3; 35,1–36,0 °C vale 0, e
+  não 1). O app reproduz a regra do treino só para montar as features; o NEWS2 da tela segue a
+  tabela oficial. A correção fica para o retreino.
 
 ## Para integrar o restante do hardware
 
-MAX30102 e DS18B20 já estão integrados (ver acima). Faltam as implementações reais de
-`DeteriorationPredictor` (modelo XGBoost) e `AlarmIndicator` (LED e buzzer por GPIO); os pontos
-de troca estão em `src/main.cpp`.
+MAX30102, DS18B20 e a predição já estão integrados (ver acima). Falta a implementação real de
+`AlarmIndicator` (LED e buzzer por GPIO); o ponto de troca está em `src/main.cpp`.

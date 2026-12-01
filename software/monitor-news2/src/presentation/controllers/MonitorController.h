@@ -1,25 +1,17 @@
 #pragma once
 
-#include "domain/news2/News2Score.h"
-#include "domain/patient/PatientSession.h"
-#include "domain/vital-signs/TrendTracker.h"
-#include "domain/vital-signs/VitalSigns.h"
-
 #include <QObject>
 #include <QQmlEngine>
 #include <QTimer>
 #include <QVariantMap>
 
-#include <optional>
-
-class AlarmIndicator;
-class DeteriorationPredictor;
+class MonitoringSession;
 class VitalSignsSource;
 
-// View-model da tela do monitor. Recebe leituras da fonte de sinais vitais, fecha um snapshot
-// do NEWS2 a cada 30 s, roda a predição de hora em hora e expõe ao QML o estado já traduzido
-// em texto e tons. Os mapas são recalculados a cada tique de 500 ms (que também marca o
-// piscar de 1 Hz) e notificados por um único sinal.
+// View-model da tela do monitor: traduz o estado da MonitoringSession em texto e tons para o
+// QML e repassa a ela as leituras da fonte de sinais vitais e os comandos da tela. Os mapas são
+// recalculados a cada tique de 500 ms (que também marca o piscar de 1 Hz) e notificados por um
+// único sinal. Toast e modo noturno são só de apresentação e ficam aqui.
 class MonitorController : public QObject
 {
     Q_OBJECT
@@ -40,10 +32,8 @@ class MonitorController : public QObject
 
 public:
     MonitorController(
-        PatientSession session,
+        MonitoringSession& session,
         VitalSignsSource& vitalSignsSource,
-        DeteriorationPredictor& predictor,
-        AlarmIndicator& alarmIndicator,
         QObject* parent = nullptr
     );
 
@@ -81,34 +71,12 @@ signals:
     void updated();
 
 private:
-    struct OpticalReading
-    {
-        int heartRate = 0;
-        int oxygenSaturation = 0;
-        int respiratoryRate = 0;
-        qint64 at = 0;
-    };
-
     void onPulseOximetry(int heartRate, int oxygenSaturation, int respiratoryRate);
     void onTemperature(double celsius);
     void onFingerContactChanged(bool hasFingerContact);
     void tick();
-
-    News2::Inputs currentInputs() const;
-    void takeSnapshot();
-    void applySnapshot(const News2::Snapshot& snapshot);
-    void runPrediction();
-    void recordVitalSample();
-    void addEvent(const QString& text, EventKind kind);
-    bool isShiftActive() const;
-    void clearPatientRecords();
     void showToast(const QString& text, qint64 durationMilliseconds);
 
-    News2::ResponseLevel currentLevel() const;
-    bool isMuted() const;
-    bool isTechnicalAlarmActive() const;
-    int effectiveIntervalMinutes() const;
-    std::optional<PressureRecord> lastPressure() const;
     int scoreSlotValue(qint64 slotStart) const;
     qint64 firstScoreSlot(int slotCount) const;
 
@@ -119,34 +87,16 @@ private:
     void refreshPredictionView();
     void refreshAlarmView();
     void refreshDisplayView();
-    void applyAlarmIndicator();
 
     static MonitorController* s_instance;
 
-    PatientSession m_session;
+    MonitoringSession& m_session;
     VitalSignsSource& m_vitalSignsSource;
-    DeteriorationPredictor& m_predictor;
-    AlarmIndicator& m_alarmIndicator;
     QTimer m_tickTimer;
 
     qint64 m_now = 0;
     bool m_isBlinkOn = false;
     int m_revision = 0;
-
-    std::optional<OpticalReading> m_lastOptical;
-    std::optional<double> m_temperature;
-    bool m_hasFingerContact = true;
-    bool m_hasEverHadContact = false;
-    TrendTracker m_heartRateTrend;
-    TrendTracker m_oxygenSaturationTrend;
-    TrendTracker m_respiratoryRateTrend;
-    qint64 m_contactLostAt = 0;
-    qint64 m_lastSampleAt = 0;
-
-    News2::Snapshot m_snapshot;
-    News2::ResponseLevel m_previousLevel = News2::ResponseLevel::None;
-    std::optional<qint64> m_alarmSince;
-    qint64 m_muteUntil = 0;
 
     bool m_isNightMode = false;
     qint64 m_wakeUntil = 0;

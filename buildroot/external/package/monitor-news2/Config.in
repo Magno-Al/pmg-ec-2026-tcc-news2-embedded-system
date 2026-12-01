@@ -2,6 +2,8 @@ config BR2_PACKAGE_MONITOR_NEWS2
 	bool "monitor-news2"
 	depends on BR2_PACKAGE_QT6
 	select BR2_PACKAGE_QT6BASE_GUI
+	select BR2_PACKAGE_QT6BASE_SQL
+	select BR2_PACKAGE_QT6BASE_SQLITE
 	select BR2_PACKAGE_QT6BASE_TEST
 	select BR2_PACKAGE_QT6DECLARATIVE
 	select BR2_PACKAGE_QT6DECLARATIVE_QUICK
@@ -11,7 +13,9 @@ config BR2_PACKAGE_MONITOR_NEWS2
 	  cheia (/etc/init.d/S99monitor-news2). Le o
 	  MAX30102 pela /dev/i2c-1 (i2c-dev, polling da FIFO a cada 40 ms):
 	  FC pelo ppg-pipeline a 100 Hz; contato, curvas, SpO2 e FR pelo
-	  PpgProcessor a 25 Hz.
+	  PpgProcessor a 25 Hz. Predicao de deterioracao pelo XGBoost
+	  embutido no executavel; plantao e horas da predicao em SQLite
+	  (/root/.local/share/monitor-news2).
 
 if BR2_PACKAGE_MONITOR_NEWS2
 

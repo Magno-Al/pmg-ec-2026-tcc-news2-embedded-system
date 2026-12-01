@@ -1,10 +1,8 @@
 #include "presentation/controllers/MonitorController.h"
 
-#include "domain/alarm/AlarmPolicy.h"
-#include "presentation/formatting/TimeFormat.h"
-#include "domain/alarm/AlarmIndicator.h"
+#include "application/formatting/TimeFormat.h"
+#include "application/session/MonitoringSession.h"
 #include "domain/vital-signs/VitalSignsSource.h"
-#include "domain/prediction/DeteriorationPredictor.h"
 
 #include <QDateTime>
 #include <QPointF>
@@ -23,15 +21,9 @@ namespace
 {
 
 constexpr int TickMilliseconds = 500;
-constexpr qint64 SnapshotPeriod = 30'000;
-constexpr qint64 PredictionPeriod = Hour;
-constexpr qint64 PredictionWindow = 6 * Hour;
-constexpr qint64 SamplePeriod = Minute;
 constexpr qint64 WakeDuration = 30'000;
 constexpr qint64 ScoreSlot = 30 * Minute;
-constexpr int PredictionPositiveThreshold = 50;
 constexpr int UnknownScore = -1;
-constexpr int TrendWindowReadings = 15;
 constexpr int HandoffSlotCount = 24;
 
 int toInt(ResponseLevel level)
@@ -96,28 +88,6 @@ QString eventKindName(EventKind kind)
     return {};
 }
 
-QString oxygenDescription(bool isOnSupplementalOxygen)
-{
-    return isOnSupplementalOxygen ? QStringLiteral("O₂ suplementar")
-                                  : QStringLiteral("ar ambiente");
-}
-
-QString alarmEventText(ResponseLevel level)
-{
-    switch(level)
-    {
-        case ResponseLevel::SingleParameter:
-            return QStringLiteral("Alarme: parâmetro único em 3");
-        case ResponseLevel::Urgent:
-            return QStringLiteral("Alarme: resposta urgente");
-        case ResponseLevel::Emergency:
-            return QStringLiteral("Alarme: emergência");
-        case ResponseLevel::None:
-            break;
-    }
-    return {};
-}
-
 double clampedFraction(double value)
 {
     return std::clamp(value, 0.0, 1.0);
@@ -126,23 +96,15 @@ double clampedFraction(double value)
 }
 
 MonitorController::MonitorController(
-    PatientSession session,
+    MonitoringSession& session,
     VitalSignsSource& vitalSignsSource,
-    DeteriorationPredictor& predictor,
-    AlarmIndicator& alarmIndicator,
     QObject* parent
 )
     : QObject{parent}
-    , m_session(std::move(session))
+    , m_session(session)
     , m_vitalSignsSource(vitalSignsSource)
-    , m_predictor(predictor)
-    , m_alarmIndicator(alarmIndicator)
-    , m_heartRateTrend(3.0, TrendWindowReadings)
-    , m_oxygenSaturationTrend(1.0, TrendWindowReadings)
-    , m_respiratoryRateTrend(1.0, TrendWindowReadings)
 {
     m_now = QDateTime::currentMSecsSinceEpoch();
-    m_lastSampleAt = m_now;
 
     connect(
         &m_vitalSignsSource, &VitalSignsSource::pulseOximetryMeasured,
@@ -177,8 +139,7 @@ MonitorController* MonitorController::create(QQmlEngine*, QJSEngine* jsEngine)
 void MonitorController::start()
 {
     m_vitalSignsSource.start();
-    takeSnapshot();
-    m_previousLevel = currentLevel();
+    m_session.start(m_now);
     m_tickTimer.start();
     refreshViews();
 }
@@ -190,249 +151,28 @@ QString MonitorController::clockText() const
 
 void MonitorController::onPulseOximetry(int heartRate, int oxygenSaturation, int respiratoryRate)
 {
-    m_hasEverHadContact = true;
-    m_lastOptical = OpticalReading{heartRate, oxygenSaturation, respiratoryRate, m_now};
-    // 0 = o sensor real ainda não fechou a medida (a FR leva ~60 s): fica fora da tendência
-    if(heartRate > 0)
-    {
-        m_heartRateTrend.addReading(heartRate, m_now);
-    }
-    if(oxygenSaturation > 0)
-    {
-        m_oxygenSaturationTrend.addReading(oxygenSaturation, m_now);
-    }
-    if(respiratoryRate > 0)
-    {
-        m_respiratoryRateTrend.addReading(respiratoryRate, m_now);
-    }
+    m_session.recordPulseOximetry(heartRate, oxygenSaturation, respiratoryRate, m_now);
 }
 
 void MonitorController::onTemperature(double celsius)
 {
-    m_temperature = celsius;
+    m_session.recordTemperature(celsius);
 }
 
 void MonitorController::onFingerContactChanged(bool hasFingerContact)
 {
-    if(hasFingerContact == m_hasFingerContact)
+    if(m_session.recordFingerContact(hasFingerContact, m_now))
     {
-        return;
-    }
-    m_hasFingerContact = hasFingerContact;
-    if(hasFingerContact)
-    {
-        m_lastOptical.reset();
-    }
-    // Ao ligar sem dedo o monitor só aguarda; "sem contato" é alarme técnico apenas quando
-    // havia leitura e o dedo saiu.
-    if(!m_hasEverHadContact)
-    {
-        m_hasEverHadContact = hasFingerContact;
         refreshViews();
-        return;
     }
-    if(hasFingerContact)
-    {
-        addEvent(
-            QStringLiteral("Sensor reconectado após %1")
-                .arg(TimeFormat::minutesSeconds(m_now - m_contactLostAt)),
-            EventKind::Technical
-        );
-    }
-    else
-    {
-        m_contactLostAt = m_now;
-        addEvent(
-            QStringLiteral("Sensor de dedo sem contato — FC, SpO₂, FR suspensos"),
-            EventKind::Technical
-        );
-    }
-    takeSnapshot();
-    refreshViews();
 }
 
 void MonitorController::tick()
 {
     m_now = QDateTime::currentMSecsSinceEpoch();
     m_isBlinkOn = !m_isBlinkOn;
-
-    if(m_now - m_snapshot.takenAt >= SnapshotPeriod)
-    {
-        takeSnapshot();
-    }
-    if(isShiftActive())
-    {
-        if(m_now - m_session.prediction.lastRunAt >= PredictionPeriod)
-        {
-            runPrediction();
-        }
-        if(m_now - m_lastSampleAt >= SamplePeriod)
-        {
-            recordVitalSample();
-        }
-    }
+    m_session.tick(m_now);
     refreshViews();
-}
-
-News2::Inputs MonitorController::currentInputs() const
-{
-    News2::Inputs inputs;
-    if(m_hasFingerContact && m_lastOptical)
-    {
-        const auto measured = [](int value) {
-            return value > 0 ? std::optional<int>(value) : std::nullopt;
-        };
-        inputs.heartRate = measured(m_lastOptical->heartRate);
-        inputs.oxygenSaturation = measured(m_lastOptical->oxygenSaturation);
-        inputs.respiratoryRate = measured(m_lastOptical->respiratoryRate);
-    }
-    inputs.temperature = m_temperature;
-    if(const auto pressureRecord = lastPressure())
-    {
-        inputs.systolicPressure = pressureRecord->systolic;
-    }
-    if(m_session.oxygen)
-    {
-        inputs.isOnSupplementalOxygen = m_session.oxygen->isOnSupplementalOxygen;
-    }
-    inputs.useOxygenScale2 = m_session.useOxygenScale2;
-    return inputs;
-}
-
-void MonitorController::takeSnapshot()
-{
-    applySnapshot(News2::evaluate(currentInputs(), m_now));
-}
-
-void MonitorController::applySnapshot(const News2::Snapshot& snapshot)
-{
-    const News2::Snapshot previous = m_snapshot;
-    const ResponseLevel level = News2::responseLevel(snapshot);
-    m_snapshot = snapshot;
-
-    if(isShiftActive())
-    {
-        m_session.scoreLog.append({
-            snapshot.takenAt,
-            snapshot.total,
-            snapshot.isComplete,
-            News2::monitoringIntervalMinutes(snapshot)
-        });
-    }
-
-    const bool isScoreChange = previous.takenAt != 0
-        && previous.isComplete
-        && snapshot.isComplete
-        && previous.total != snapshot.total;
-    if(isScoreChange)
-    {
-        addEvent(
-            QStringLiteral("NEWS2 %1 → %2").arg(previous.total).arg(snapshot.total),
-            EventKind::Score
-        );
-    }
-
-    if(AlarmPolicy::shouldCancelMute(m_previousLevel, level))
-    {
-        m_muteUntil = 0;
-        m_alarmSince = snapshot.takenAt;
-        addEvent(alarmEventText(level), EventKind::Alarm);
-    }
-    if(level == ResponseLevel::None && m_previousLevel != ResponseLevel::None)
-    {
-        m_alarmSince.reset();
-        addEvent(QStringLiteral("Alarme clínico encerrado"), EventKind::Staff);
-    }
-    m_previousLevel = level;
-}
-
-void MonitorController::runPrediction()
-{
-    PredictionState& prediction = m_session.prediction;
-    const bool hasFullWindow = m_now - *m_session.shiftStartedAt >= PredictionWindow;
-
-    std::optional<int> probability = prediction.probability;
-    if(!hasFullWindow)
-    {
-        probability.reset();
-    }
-    else if(m_snapshot.isComplete && m_lastOptical && m_temperature)
-    {
-        PredictionInput input;
-        input.snapshot = m_snapshot;
-        input.currentVitals = {
-            m_lastOptical->heartRate,
-            m_lastOptical->oxygenSaturation,
-            m_lastOptical->respiratoryRate,
-            *m_temperature
-        };
-        input.patientAge = m_session.patient.age;
-        for(const VitalSample& sample : m_session.vitalHistory)
-        {
-            if(sample.takenAt >= m_now - PredictionWindow)
-            {
-                input.lastSixHours.append(sample);
-            }
-        }
-        if(const auto result = m_predictor.predictProbability(input))
-        {
-            probability = result;
-        }
-    }
-
-    prediction.previousProbability = prediction.probability;
-    prediction.probability = probability;
-    prediction.lastRunAt = m_now;
-
-    if(probability)
-    {
-        const bool isPositive = *probability >= PredictionPositiveThreshold;
-        addEvent(
-            isPositive ? QStringLiteral("Predição 6 h: risco de piora")
-                       : QStringLiteral("Predição 6 h: sem alerta"),
-            EventKind::Prediction
-        );
-    }
-}
-
-void MonitorController::recordVitalSample()
-{
-    m_lastSampleAt = m_now;
-    VitalSample sample;
-    sample.takenAt = m_now;
-    sample.hasFingerContact = m_hasFingerContact && m_lastOptical;
-    // sem temperatura (DS18B20 ausente) a amostra vale pelos sinais ópticos; 0 = sem leitura
-    sample.vitals.temperature = m_temperature.value_or(0.0);
-    if(m_lastOptical)
-    {
-        sample.vitals.heartRate = m_lastOptical->heartRate;
-        sample.vitals.oxygenSaturation = m_lastOptical->oxygenSaturation;
-        sample.vitals.respiratoryRate = m_lastOptical->respiratoryRate;
-    }
-    m_session.vitalHistory.append(sample);
-}
-
-void MonitorController::addEvent(const QString& text, EventKind kind)
-{
-    if(isShiftActive())
-    {
-        m_session.events.append({m_now, text, kind});
-    }
-}
-
-bool MonitorController::isShiftActive() const
-{
-    return m_session.shiftStartedAt.has_value();
-}
-
-void MonitorController::clearPatientRecords()
-{
-    m_session.pressureHistory.clear();
-    m_session.oxygen.reset();
-    m_session.events.clear();
-    m_session.scoreLog.clear();
-    m_session.vitalHistory.clear();
-    m_session.prediction = PredictionState{};
 }
 
 void MonitorController::showToast(const QString& text, qint64 durationMilliseconds)
@@ -441,68 +181,12 @@ void MonitorController::showToast(const QString& text, qint64 durationMillisecon
     m_toastUntil = m_now + durationMilliseconds;
 }
 
-ResponseLevel MonitorController::currentLevel() const
-{
-    return News2::responseLevel(m_snapshot);
-}
-
-bool MonitorController::isMuted() const
-{
-    return m_now < m_muteUntil;
-}
-
-bool MonitorController::isTechnicalAlarmActive() const
-{
-    return !m_hasFingerContact && m_hasEverHadContact;
-}
-
-int MonitorController::effectiveIntervalMinutes() const
-{
-    int intervalMinutes = News2::monitoringIntervalMinutes(m_snapshot);
-    if(m_snapshot.isComplete)
-    {
-        return intervalMinutes;
-    }
-    const auto lastComplete = std::find_if(
-        m_session.scoreLog.crbegin(), m_session.scoreLog.crend(),
-        [](const ScoreLogEntry& entry) { return entry.isComplete; }
-    );
-    const int fallback = lastComplete != m_session.scoreLog.crend()
-        ? lastComplete->intervalMinutes
-        : 240;
-    return std::min(intervalMinutes, fallback);
-}
-
-std::optional<PressureRecord> MonitorController::lastPressure() const
-{
-    if(m_session.pressureHistory.isEmpty())
-    {
-        return std::nullopt;
-    }
-    return m_session.pressureHistory.last();
-}
-
 void MonitorController::toggleMute()
 {
-    if(currentLevel() != ResponseLevel::None)
+    if(m_session.toggleMute(m_now) != News2Assessment::MuteChange::Refused)
     {
-        return;
+        refreshViews();
     }
-    if(isMuted())
-    {
-        m_muteUntil = 0;
-        addEvent(QStringLiteral("Som reativado manualmente"), EventKind::Staff);
-    }
-    else
-    {
-        const qint64 duration = AlarmPolicy::muteDurationMilliseconds(currentLevel());
-        m_muteUntil = m_now + duration;
-        addEvent(
-            QStringLiteral("Som silenciado por %1 min").arg(duration / Minute),
-            EventKind::Staff
-        );
-    }
-    refreshViews();
 }
 
 void MonitorController::toggleNightMode()
@@ -523,25 +207,21 @@ void MonitorController::wake()
 
 void MonitorController::recordManualEntry(int systolic, bool isOnSupplementalOxygen)
 {
-    m_session.pressureHistory.append({systolic, m_now});
-    m_session.oxygen = OxygenRecord{isOnSupplementalOxygen, m_now};
-    const QString oxygenText = oxygenDescription(isOnSupplementalOxygen);
-    addEvent(
-        QStringLiteral("PA %1 registrada · %2").arg(systolic).arg(oxygenText),
-        EventKind::Registration
-    );
+    m_session.recordManualEntry(systolic, isOnSupplementalOxygen, m_now);
     showToast(
         QStringLiteral("PA %1 mmHg · %2 · gravado às %3")
-            .arg(systolic).arg(oxygenText, TimeFormat::hoursMinutes(m_now)),
+            .arg(systolic)
+            .arg(isOnSupplementalOxygen ? QStringLiteral("O₂ suplementar")
+                                        : QStringLiteral("ar ambiente"),
+                 TimeFormat::hoursMinutes(m_now)),
         5000
     );
-    takeSnapshot();
     refreshViews();
 }
 
 int MonitorController::projectedTotal(int systolic, int oxygenChoice) const
 {
-    News2::Inputs inputs = currentInputs();
+    News2::Inputs inputs = m_session.currentInputs();
     inputs.systolicPressure = systolic;
     if(oxygenChoice >= 0)
     {
@@ -561,17 +241,10 @@ int MonitorController::pressureScore(int systolic) const
 
 void MonitorController::startShift()
 {
-    if(isShiftActive())
+    if(!m_session.startShift(m_now))
     {
         return;
     }
-    clearPatientRecords();
-    m_session.shiftStartedAt = m_now;
-    m_session.prediction.lastRunAt = m_now;
-    m_lastSampleAt = m_now;
-    addEvent(QStringLiteral("Plantão iniciado"), EventKind::Staff);
-    recordVitalSample();
-    takeSnapshot();
     showToast(
         QStringLiteral("Plantão iniciado às %1").arg(TimeFormat::hoursMinutes(m_now)),
         4000
@@ -581,48 +254,39 @@ void MonitorController::startShift()
 
 void MonitorController::finishShift()
 {
-    if(!isShiftActive())
+    if(!m_session.finishShift(m_now))
     {
         return;
     }
-    clearPatientRecords();
-    m_session.shiftStartedAt.reset();
-    m_alarmSince.reset();
-    takeSnapshot();
     showToast(QStringLiteral("Plantão finalizado · registros apagados"), 4000);
     refreshViews();
 }
 
 int MonitorController::scoreSlotValue(qint64 slotStart) const
 {
+    const ShiftRecord& shift = m_session.shift();
     const qint64 slotEnd = slotStart + ScoreSlot;
-    if(!isShiftActive() || slotEnd <= *m_session.shiftStartedAt || slotStart > m_now)
+    if(!shift.isActive() || slotEnd <= *shift.startedAt() || slotStart > m_now)
     {
         return UnknownScore;
     }
-    int highest = UnknownScore;
-    for(const ScoreLogEntry& entry : m_session.scoreLog)
-    {
-        if(entry.at >= slotStart && entry.at < slotEnd)
-        {
-            highest = std::max(highest, entry.total);
-        }
-    }
+    const int highest = shift.highestScoreIn(slotStart, ScoreSlot);
     if(highest == UnknownScore && m_now < slotEnd)
     {
-        return m_snapshot.total;
+        return m_session.assessment().snapshot().total;
     }
     return highest;
 }
 
 qint64 MonitorController::firstScoreSlot(int slotCount) const
 {
+    const ShiftRecord& shift = m_session.shift();
     const qint64 currentSlot = (m_now / ScoreSlot) * ScoreSlot;
-    if(!isShiftActive())
+    if(!shift.isActive())
     {
         return currentSlot - (slotCount - 1) * ScoreSlot;
     }
-    const qint64 shiftSlot = (*m_session.shiftStartedAt / ScoreSlot) * ScoreSlot;
+    const qint64 shiftSlot = (*shift.startedAt() / ScoreSlot) * ScoreSlot;
     return std::max(shiftSlot, currentSlot - (slotCount - 1) * ScoreSlot);
 }
 
@@ -639,7 +303,9 @@ QVariantList MonitorController::recentScoreBars(int slotCount) const
 
 QVariantMap MonitorController::handoffSummary() const
 {
-    if(!isShiftActive())
+    const ShiftRecord& shift = m_session.shift();
+    const News2::Snapshot& snapshot = m_session.assessment().snapshot();
+    if(!shift.isActive())
     {
         return {
             {"isActive", false},
@@ -667,21 +333,17 @@ QVariantMap MonitorController::handoffSummary() const
         ticks.append(TimeFormat::hoursMinutes(start + index * 4 * ScoreSlot));
     }
 
-    int highest = m_snapshot.total;
-    for(const ScoreLogEntry& entry : m_session.scoreLog)
-    {
-        highest = std::max(highest, entry.total);
-    }
-    const auto alarmCount = std::count_if(
-        m_session.events.cbegin(), m_session.events.cend(),
-        [](const ClinicalEvent& event) { return event.kind == EventKind::Alarm; }
+    const int highest = std::max(
+        snapshot.total, shift.highestScore()
     );
+    const int alarmCount = shift.alarmCount();
 
     QVariantList events;
-    const int firstShown = std::max(0, int(m_session.events.size()) - 8);
-    for(int index = firstShown; index < m_session.events.size(); ++index)
+    const QVector<ClinicalEvent>& shiftEvents = shift.events();
+    const int firstShown = std::max(0, int(shiftEvents.size()) - 8);
+    for(int index = firstShown; index < shiftEvents.size(); ++index)
     {
-        const ClinicalEvent& event = m_session.events[index];
+        const ClinicalEvent& event = shiftEvents[index];
         events.append(QVariantMap{
             {"time", TimeFormat::hoursMinutes(event.at)},
             {"text", event.text},
@@ -689,7 +351,7 @@ QVariantMap MonitorController::handoffSummary() const
         });
     }
 
-    const qint64 startedAt = *m_session.shiftStartedAt;
+    const qint64 startedAt = *shift.startedAt();
     return {
         {"isActive", true},
         {"rangeText", QStringLiteral("início %1 (%2)")
@@ -704,11 +366,13 @@ QVariantMap MonitorController::handoffSummary() const
 
 QVariantMap MonitorController::trends(const QString& range) const
 {
-    if(!isShiftActive())
+    const ShiftRecord& shift = m_session.shift();
+    const VitalSignsMonitor& vitals = m_session.vitals();
+    if(!shift.isActive())
     {
         return {{"rows", QVariantList{}}, {"ticks", QVariantList{}}, {"rangeText", QString()}};
     }
-    qint64 start = *m_session.shiftStartedAt;
+    qint64 start = *shift.startedAt();
     if(range == QLatin1String("24"))
     {
         start = std::max(start, m_now - 24 * Hour);
@@ -737,7 +401,7 @@ QVariantMap MonitorController::trends(const QString& range) const
     };
     const QList<RowDefinition> definitions = {
         {"hr", "FC", "bpm", 40, 140, 51, 90},
-        {"spo2", "SpO₂", "%", 84, 100, m_session.useOxygenScale2 ? 88.0 : 96.0, 100},
+        {"spo2", "SpO₂", "%", 84, 100, shift.useOxygenScale2() ? 88.0 : 96.0, 100},
         {"rr", "FR", "irpm", 4, 36, 12, 20},
         {"temp", "Temp", "°C", 34.5, 40, 36.1, 38},
         {"pa", "PA", "mmHg", 80, 200, 111, 200}
@@ -773,7 +437,7 @@ QVariantMap MonitorController::trends(const QString& range) const
 
         if(isPressure)
         {
-            for(const PressureRecord& record : m_session.pressureHistory)
+            for(const PressureRecord& record : shift.pressureHistory())
             {
                 if(record.recordedAt < start || record.recordedAt > m_now)
                 {
@@ -789,7 +453,7 @@ QVariantMap MonitorController::trends(const QString& range) const
         else
         {
             qint64 nextAt = start;
-            for(const VitalSample& sample : m_session.vitalHistory)
+            for(const VitalSample& sample : shift.vitalHistory())
             {
                 if(sample.takenAt < nextAt || (isOptical && !sample.hasFingerContact))
                 {
@@ -812,24 +476,24 @@ QVariantMap MonitorController::trends(const QString& range) const
         QString nowText = QStringLiteral("—");
         if(isPressure)
         {
-            if(const auto record = lastPressure())
+            if(const auto record = shift.lastPressure())
             {
                 nowText = QString::number(record->systolic);
             }
         }
-        else if(definition.key == QLatin1String("temp") && m_temperature)
+        else if(definition.key == QLatin1String("temp") && vitals.temperature())
         {
-            nowText = TimeFormat::decimal(*m_temperature);
-            points.append(QPointF(1000.0, valueToY(*m_temperature, definition.low,
+            nowText = TimeFormat::decimal(*vitals.temperature());
+            points.append(QPointF(1000.0, valueToY(*vitals.temperature(), definition.low,
                                                    definition.high)));
-            values.append(*m_temperature);
+            values.append(*vitals.temperature());
         }
-        else if(isOptical && m_hasFingerContact && m_lastOptical)
+        else if(isOptical && vitals.hasOpticalReading())
         {
             const VitalSample current{
                 m_now,
-                {m_lastOptical->heartRate, m_lastOptical->oxygenSaturation,
-                 m_lastOptical->respiratoryRate, 0.0},
+                {vitals.lastOptical()->heartRate, vitals.lastOptical()->oxygenSaturation,
+                 vitals.lastOptical()->respiratoryRate, 0.0},
                 true
             };
             const double value = sampleValue(current, definition.key);
@@ -890,11 +554,12 @@ QVariantMap MonitorController::trends(const QString& range) const
 
 void MonitorController::refreshViews()
 {
+    const ShiftRecord& shift = m_session.shift();
     m_patientView = {
-        {"bed", m_session.patient.bed},
-        {"isShiftActive", isShiftActive()},
-        {"shiftSince", isShiftActive()
-             ? QStringLiteral("desde %1").arg(TimeFormat::hoursMinutes(*m_session.shiftStartedAt))
+        {"bed", shift.patient().bed},
+        {"isShiftActive", shift.isActive()},
+        {"shiftSince", shift.isActive()
+             ? QStringLiteral("desde %1").arg(TimeFormat::hoursMinutes(*shift.startedAt()))
              : QStringLiteral("sem plantão")}
     };
 
@@ -904,7 +569,7 @@ void MonitorController::refreshViews()
     refreshPredictionView();
     refreshAlarmView();
     refreshDisplayView();
-    applyAlarmIndicator();
+    m_session.applyAlarmIndicator(m_now, m_isNightMode);
 
     ++m_revision;
     emit updated();
@@ -912,15 +577,19 @@ void MonitorController::refreshViews()
 
 void MonitorController::refreshVitalsView()
 {
-    const bool hasOptical = m_hasFingerContact && m_lastOptical.has_value();
+    const ShiftRecord& shift = m_session.shift();
+    const VitalSignsMonitor& vitals = m_session.vitals();
+    const News2::Snapshot& snapshot = m_session.assessment().snapshot();
+    const VitalSignsMonitor::OpticalReading optical =
+        vitals.lastOptical().value_or(VitalSignsMonitor::OpticalReading{});
 
-    const auto lastText = [this](int value) {
+    const auto lastText = [&optical](int value) {
         if(value <= 0)
         {
             return QString();
         }
         return QStringLiteral("último %1 às %2")
-            .arg(value).arg(TimeFormat::hoursMinutes(m_lastOptical ? m_lastOptical->at : 0));
+            .arg(value).arg(TimeFormat::hoursMinutes(optical.at));
     };
     const auto sinceText = [](const TrendTracker& tracker) {
         return tracker.direction() == TrendTracker::Direction::Steady
@@ -929,50 +598,52 @@ void MonitorController::refreshVitalsView()
     };
 
     m_vitalsView = {
-        {"hasFingerContact", hasOptical},
-        {"isWaitingForFinger", !m_hasFingerContact && !m_hasEverHadContact},
-        {"heartRate", m_lastOptical ? m_lastOptical->heartRate : 0},
-        {"oxygenSaturation", m_lastOptical ? m_lastOptical->oxygenSaturation : 0},
-        {"respiratoryRate", m_lastOptical ? m_lastOptical->respiratoryRate : 0},
-        {"temperatureText", m_temperature ? TimeFormat::decimal(*m_temperature)
-                                          : QStringLiteral("—")},
-        {"heartRateScore", scoreOrUnknown(m_snapshot.subscore(Parameter::HeartRate))},
+        {"hasFingerContact", vitals.hasOpticalReading()},
+        {"isWaitingForFinger", vitals.isWaitingForFinger()},
+        {"heartRate", optical.heartRate},
+        {"oxygenSaturation", optical.oxygenSaturation},
+        {"respiratoryRate", optical.respiratoryRate},
+        {"temperatureText", vitals.temperature() ? TimeFormat::decimal(*vitals.temperature())
+                                                 : QStringLiteral("—")},
+        {"heartRateScore", scoreOrUnknown(snapshot.subscore(Parameter::HeartRate))},
         {"oxygenSaturationScore",
-         scoreOrUnknown(m_snapshot.subscore(Parameter::OxygenSaturation))},
-        {"respiratoryRateScore", scoreOrUnknown(m_snapshot.subscore(Parameter::RespiratoryRate))},
-        {"temperatureScore", scoreOrUnknown(m_snapshot.subscore(Parameter::Temperature))},
-        {"heartRateTrend", int(m_heartRateTrend.direction())},
-        {"oxygenSaturationTrend", int(m_oxygenSaturationTrend.direction())},
-        {"respiratoryRateTrend", int(m_respiratoryRateTrend.direction())},
-        {"heartRateTrendSince", sinceText(m_heartRateTrend)},
-        {"oxygenSaturationTrendSince", sinceText(m_oxygenSaturationTrend)},
-        {"respiratoryRateTrendSince", sinceText(m_respiratoryRateTrend)},
-        {"oxygenSaturationUnit", m_session.useOxygenScale2 ? QStringLiteral("% · Esc. 2")
-                                                           : QStringLiteral("%")},
-        {"heartRateLast", lastText(m_lastOptical ? m_lastOptical->heartRate : 0)},
-        {"oxygenSaturationLast", lastText(m_lastOptical ? m_lastOptical->oxygenSaturation : 0)},
-        {"respiratoryRateLast", lastText(m_lastOptical ? m_lastOptical->respiratoryRate : 0)}
+         scoreOrUnknown(snapshot.subscore(Parameter::OxygenSaturation))},
+        {"respiratoryRateScore", scoreOrUnknown(snapshot.subscore(Parameter::RespiratoryRate))},
+        {"temperatureScore", scoreOrUnknown(snapshot.subscore(Parameter::Temperature))},
+        {"heartRateTrend", int(vitals.heartRateTrend().direction())},
+        {"oxygenSaturationTrend", int(vitals.oxygenSaturationTrend().direction())},
+        {"respiratoryRateTrend", int(vitals.respiratoryRateTrend().direction())},
+        {"heartRateTrendSince", sinceText(vitals.heartRateTrend())},
+        {"oxygenSaturationTrendSince", sinceText(vitals.oxygenSaturationTrend())},
+        {"respiratoryRateTrendSince", sinceText(vitals.respiratoryRateTrend())},
+        {"oxygenSaturationUnit", shift.useOxygenScale2() ? QStringLiteral("% · Esc. 2")
+                                                         : QStringLiteral("%")},
+        {"heartRateLast", lastText(optical.heartRate)},
+        {"oxygenSaturationLast", lastText(optical.oxygenSaturation)},
+        {"respiratoryRateLast", lastText(optical.respiratoryRate)}
     };
 }
 
 void MonitorController::refreshScoreView()
 {
-    const ResponseLevel level = currentLevel();
-    const int total = m_snapshot.total;
+    const News2Assessment& assessment = m_session.assessment();
+    const News2::Snapshot& snapshot = m_session.assessment().snapshot();
+    const ResponseLevel level = assessment.level();
+    const int total = snapshot.total;
     const int bandIndex = total >= 7 ? 3 : total >= 5 ? 2 : total >= 1 ? 1 : 0;
-    const bool isSoundOn = level != ResponseLevel::None && !isMuted();
+    const bool isSoundOn = level != ResponseLevel::None && !assessment.isMuted(m_now);
 
     QStringList missing;
     for(Parameter parameter : News2::AllParameters)
     {
-        if(!m_snapshot.subscore(parameter))
+        if(!snapshot.subscore(parameter))
         {
             missing << shortLabel(parameter);
         }
     }
 
     QString scoreText = QStringLiteral("—");
-    if(m_snapshot.isComplete)
+    if(snapshot.isComplete)
     {
         scoreText = QString::number(total);
     }
@@ -984,7 +655,7 @@ void MonitorController::refreshScoreView()
     QString title;
     QString action;
     QString titleTone = QString::number(bandIndex);
-    if(!m_snapshot.isComplete && total < 5)
+    if(!snapshot.isComplete && total < 5)
     {
         title = QStringLiteral("INCOMPLETO");
         action = QStringLiteral("Faltam %1. Parcial: %2").arg(missing.join(", ")).arg(total);
@@ -1003,7 +674,7 @@ void MonitorController::refreshScoreView()
     else if(level == ResponseLevel::SingleParameter)
     {
         title = QStringLiteral("3 EM %1 · parâmetro único")
-            .arg(shortLabel(*m_snapshot.parameterScoringThree));
+            .arg(shortLabel(*snapshot.parameterScoringThree));
         action = QStringLiteral("Enfermeiro informa equipe médica · aferir a cada 1 h");
         titleTone = QStringLiteral("2");
     }
@@ -1019,13 +690,13 @@ void MonitorController::refreshScoreView()
     }
 
     const qint64 secondsToNext = std::max<qint64>(
-        0, (SnapshotPeriod - (m_now - m_snapshot.takenAt) + 999) / 1000
+        0, (MonitoringSession::SnapshotPeriod - (m_now - snapshot.takenAt) + 999) / 1000
     );
 
     m_scoreView = {
         {"total", total},
-        {"isComplete", m_snapshot.isComplete},
-        {"isFilled", m_snapshot.isComplete || total >= 5},
+        {"isComplete", snapshot.isComplete},
+        {"isFilled", snapshot.isComplete || total >= 5},
         {"text", scoreText},
         {"bandIndex", bandIndex},
         {"level", toInt(level)},
@@ -1034,7 +705,7 @@ void MonitorController::refreshScoreView()
         {"action", action},
         {"isSoundOn", isSoundOn},
         {"calculationText", QStringLiteral("às %1 · próx. %2 s")
-             .arg(TimeFormat::hoursMinutesSeconds(m_snapshot.takenAt)).arg(secondsToNext)}
+             .arg(TimeFormat::hoursMinutesSeconds(snapshot.takenAt)).arg(secondsToNext)}
     };
 
     m_ribbonView.clear();
@@ -1042,7 +713,7 @@ void MonitorController::refreshScoreView()
     {
         m_ribbonView.append(QVariantMap{
             {"label", shortLabel(parameter)},
-            {"score", scoreOrUnknown(m_snapshot.subscore(parameter))},
+            {"score", scoreOrUnknown(snapshot.subscore(parameter))},
             {"provenance", provenanceOf(parameter)}
         });
     }
@@ -1050,8 +721,10 @@ void MonitorController::refreshScoreView()
 
 void MonitorController::refreshPressureView()
 {
-    const int intervalMinutes = effectiveIntervalMinutes();
-    const auto record = lastPressure();
+    const ShiftRecord& shift = m_session.shift();
+    const News2::Snapshot& snapshot = m_session.assessment().snapshot();
+    const int intervalMinutes = m_session.effectiveIntervalMinutes();
+    const auto record = shift.lastPressure();
 
     QVariantMap view = {
         {"hasRecord", record.has_value()},
@@ -1118,27 +791,31 @@ void MonitorController::refreshPressureView()
                                   .arg(TimeFormat::hoursMinutes(record->recordedAt + interval),
                                        intervalText);
         }
-        if(m_snapshot.subscore(Parameter::SystolicPressure) == 3)
+        if(snapshot.subscore(Parameter::SystolicPressure) == 3)
         {
             view["border"] = "critical";
         }
     }
 
-    view["oxygenText"] = m_session.oxygen
-        ? (m_session.oxygen->isOnSupplementalOxygen ? QStringLiteral("O₂ suplementar")
+    view["oxygenText"] = shift.oxygen()
+        ? (shift.oxygen()->isOnSupplementalOxygen ? QStringLiteral("O₂ suplementar")
                                                     : QStringLiteral("Ar ambiente"))
         : QStringLiteral("O₂ não registrado");
-    view["oxygenChoice"] = m_session.oxygen
-        ? (m_session.oxygen->isOnSupplementalOxygen ? 1 : 0)
+    view["oxygenChoice"] = shift.oxygen()
+        ? (shift.oxygen()->isOnSupplementalOxygen ? 1 : 0)
         : -1;
-    view["score"] = scoreOrUnknown(m_snapshot.subscore(Parameter::SystolicPressure));
-    view["oxygenScore"] = scoreOrUnknown(m_snapshot.subscore(Parameter::SupplementalOxygen));
+    view["score"] = scoreOrUnknown(snapshot.subscore(Parameter::SystolicPressure));
+    view["oxygenScore"] = scoreOrUnknown(snapshot.subscore(Parameter::SupplementalOxygen));
     m_pressureView = view;
 }
 
 void MonitorController::refreshPredictionView()
 {
-    if(!isShiftActive())
+    const ShiftRecord& shift = m_session.shift();
+    const VitalSignsMonitor& vitals = m_session.vitals();
+    const News2::Snapshot& snapshot = m_session.assessment().snapshot();
+    const DeteriorationForecast& forecast = m_session.forecast();
+    if(!shift.isActive())
     {
         m_predictionView = {
             {"state", "idle"},
@@ -1152,19 +829,30 @@ void MonitorController::refreshPredictionView()
         };
         return;
     }
+    if(!forecast.isAvailable())
+    {
+        m_predictionView = {
+            {"state", "paused"},
+            {"headline", QStringLiteral("INDISPONÍVEL")},
+            {"isSlowBlinkOn", true},
+            {"title", QStringLiteral("Predição 6 h")},
+            {"nextRunText", QStringLiteral("Modelo de predição não carregado")},
+            {"progress", 0.0},
+            {"lastResultText", QStringLiteral("Veja o log do equipamento")},
+            {"timing", QStringLiteral("modelo de predição não carregado")}
+        };
+        return;
+    }
 
-    const PredictionState& prediction = m_session.prediction;
-    const qint64 shiftStartedAt = *m_session.shiftStartedAt;
-    const qint64 windowEnd = shiftStartedAt + PredictionWindow;
-    const bool isCollecting = m_now < windowEnd || !prediction.probability;
-    const bool isPositive = prediction.probability.value_or(0) >= PredictionPositiveThreshold;
-    const qint64 runsUntilWindow = std::max<qint64>(
-        1, (windowEnd - prediction.lastRunAt + PredictionPeriod - 1) / PredictionPeriod
-    );
-    const qint64 firstResultAt = prediction.lastRunAt + runsUntilWindow * PredictionPeriod;
-    const qint64 sinceRun = m_now - prediction.lastRunAt;
-    const QString lastRun = TimeFormat::hoursMinutes(prediction.lastRunAt);
-    const QString nextRun = TimeFormat::hoursMinutes(prediction.lastRunAt + PredictionPeriod);
+    const std::optional<DeteriorationForecast::Run>& lastRun = forecast.lastRun();
+    const std::optional<double> probability = lastRun ? lastRun->probability : std::nullopt;
+    const bool isCollecting = !probability;
+    const bool isPositive = probability && forecast.isAlert(*probability);
+    const qint64 nextRunAt = forecast.nextRunAt();
+    const qint64 runPeriod = DeteriorationForecast::HourMilliseconds;
+    const qint64 sinceHourStart = m_now - (nextRunAt - runPeriod);
+    const qint64 earliestResultAt = forecast.earliestResultAt();
+    const bool isBeforeFirstResult = m_now < earliestResultAt;
 
     QString state;
     QString headline;
@@ -1173,12 +861,12 @@ void MonitorController::refreshPredictionView()
         state = QStringLiteral("collecting");
         headline = QStringLiteral("ESTIMANDO…");
     }
-    else if(!m_hasFingerContact)
+    else if(!vitals.hasFingerContact())
     {
         state = QStringLiteral("paused");
         headline = QStringLiteral("PAUSADA");
     }
-    else if(m_snapshot.total >= 5)
+    else if(snapshot.total >= 5)
     {
         state = QStringLiteral("reached");
         headline = QStringLiteral("LIMIAR ATINGIDO");
@@ -1194,44 +882,90 @@ void MonitorController::refreshPredictionView()
         headline = QStringLiteral("SEM ALERTA");
     }
 
-    QString lastResult;
-    if(prediction.lastRunAt <= shiftStartedAt)
+    QStringList missing;
+    if(lastRun)
     {
-        lastResult = QStringLiteral("Nenhuma execução ainda");
+        for(ModelVital vital : lastRun->missing)
+        {
+            switch(vital)
+            {
+                case ModelVital::RespiratoryRate:
+                    missing << QStringLiteral("FR");
+                    break;
+                case ModelVital::OxygenSaturation:
+                    missing << QStringLiteral("SpO₂");
+                    break;
+                case ModelVital::SystolicPressure:
+                    missing << QStringLiteral("PA");
+                    break;
+                case ModelVital::HeartRate:
+                    missing << QStringLiteral("FC");
+                    break;
+                case ModelVital::Temperature:
+                    missing << QStringLiteral("T°");
+                    break;
+                case ModelVital::InspiredOxygenFraction:
+                    missing << QStringLiteral("O₂");
+                    break;
+            }
+        }
     }
-    else
+
+    QString lastResult = QStringLiteral("Nenhuma execução ainda");
+    if(lastRun && probability)
+    {
+        lastResult = QStringLiteral("Última execução %1 · %2% · %3")
+            .arg(TimeFormat::hoursMinutes(lastRun->at))
+            .arg(std::lround(*probability * 100.0))
+            .arg(isPositive ? QStringLiteral("risco de piora") : QStringLiteral("sem alerta"));
+    }
+    else if(lastRun)
     {
         lastResult = QStringLiteral("Última execução %1 · %2")
-            .arg(lastRun,
-                 isCollecting ? QStringLiteral("dados insuficientes")
-                              : isPositive ? QStringLiteral("risco de piora")
-                                           : QStringLiteral("sem alerta"));
+            .arg(TimeFormat::hoursMinutes(lastRun->at),
+                 missing.isEmpty() ? QStringLiteral("dados insuficientes")
+                                   : QStringLiteral("falta %1").arg(missing.join(", ")));
+    }
+
+    QString title = QStringLiteral("Predição 6 h");
+    QString timing = QStringLiteral("última execução %1 · próxima %2")
+        .arg(lastRun ? TimeFormat::hoursMinutes(lastRun->at) : QStringLiteral("—"),
+             TimeFormat::hoursMinutes(nextRunAt));
+    if(isCollecting && isBeforeFirstResult)
+    {
+        title = QStringLiteral("Predição em %1")
+            .arg(TimeFormat::duration(earliestResultAt - m_now));
+        timing = QStringLiteral("coletando dados · resultado às %1")
+            .arg(TimeFormat::hoursMinutes(earliestResultAt));
+    }
+    else if(isCollecting && !missing.isEmpty())
+    {
+        timing = QStringLiteral("aguardando %1 · próxima execução %2")
+            .arg(missing.join(", "), TimeFormat::hoursMinutes(nextRunAt));
     }
 
     m_predictionView = {
         {"state", state},
         {"headline", headline},
         {"isSlowBlinkOn", (m_now / 1500) % 2 == 0},
-        {"title", isCollecting
-             ? QStringLiteral("Predição em %1").arg(TimeFormat::duration(firstResultAt - m_now))
-             : QStringLiteral("Predição 6 h")},
+        {"title", title},
         {"nextRunText", QStringLiteral("Próxima execução em %1")
-             .arg(TimeFormat::duration(PredictionPeriod - sinceRun))},
-        {"progress", clampedFraction(double(sinceRun) / PredictionPeriod)},
+             .arg(TimeFormat::duration(nextRunAt - m_now))},
+        {"progress", clampedFraction(double(sinceHourStart) / runPeriod)},
         {"lastResultText", lastResult},
-        {"timing", isCollecting
-             ? QStringLiteral("coletando dados · resultado às %1")
-                   .arg(TimeFormat::hoursMinutes(firstResultAt))
-             : QStringLiteral("última execução %1 · próxima %2").arg(lastRun, nextRun)}
+        {"timing", timing}
     };
 }
 
 void MonitorController::refreshAlarmView()
 {
-    const ResponseLevel level = currentLevel();
+    const VitalSignsMonitor& vitals = m_session.vitals();
+    const News2Assessment& assessment = m_session.assessment();
+    const News2::Snapshot& snapshot = m_session.assessment().snapshot();
+    const ResponseLevel level = assessment.level();
     const bool isClinical = level != ResponseLevel::None;
-    const bool isTechnical = isTechnicalAlarmActive();
-    const bool isMutedNow = isMuted();
+    const bool isTechnical = vitals.isContactLost();
+    const bool isMutedNow = assessment.isMuted(m_now);
     const bool isClinicalSoundOn = isClinical && !isMutedNow;
     const bool isTechnicalSoundOn = !isClinical && isTechnical && !isMutedNow;
 
@@ -1244,16 +978,16 @@ void MonitorController::refreshAlarmView()
         switch(level)
         {
             case ResponseLevel::Emergency:
-                title = QStringLiteral("NEWS2 %1 · EMERGÊNCIA").arg(m_snapshot.total);
+                title = QStringLiteral("NEWS2 %1 · EMERGÊNCIA").arg(snapshot.total);
                 subtitle = QStringLiteral("Chamar equipe de cuidado crítico · considerar UTI");
                 break;
             case ResponseLevel::Urgent:
-                title = QStringLiteral("NEWS2 %1 · RESPOSTA URGENTE").arg(m_snapshot.total);
+                title = QStringLiteral("NEWS2 %1 · RESPOSTA URGENTE").arg(snapshot.total);
                 subtitle = QStringLiteral("Avaliação médica urgente · aferir a cada 1 h");
                 break;
             default:
                 title = QStringLiteral("%1 em 3 pontos · parâmetro único")
-                    .arg(shortLabel(*m_snapshot.parameterScoringThree));
+                    .arg(shortLabel(*snapshot.parameterScoringThree));
                 subtitle = QStringLiteral("Enfermeiro informa a equipe médica");
                 break;
         }
@@ -1275,7 +1009,8 @@ void MonitorController::refreshAlarmView()
         {"isTechnicalSoundOn", isTechnicalSoundOn},
         {"soundTone", level == ResponseLevel::Emergency ? "red" : "orange"},
         {"muteText", isMutedNow
-             ? QStringLiteral("volta em %1").arg(TimeFormat::minutesSeconds(m_muteUntil - m_now))
+             ? QStringLiteral("volta em %1")
+                   .arg(TimeFormat::minutesSeconds(assessment.muteUntil() - m_now))
              : QStringLiteral("Silenciar")},
         {"frameTone", level == ResponseLevel::Emergency ? "red"
                       : level == ResponseLevel::Urgent  ? "orange"
@@ -1285,49 +1020,14 @@ void MonitorController::refreshAlarmView()
 
 void MonitorController::refreshDisplayView()
 {
+    const News2Assessment& assessment = m_session.assessment();
     const bool isToastVisible = m_now < m_toastUntil;
     const bool isNightDimmed = m_isNightMode
-        && currentLevel() == ResponseLevel::None
+        && assessment.level() == ResponseLevel::None
         && m_now > m_wakeUntil;
     m_displayView = {
         {"isNightMode", m_isNightMode},
         {"isNightDimmed", isNightDimmed},
         {"toastText", isToastVisible ? m_toastText : QString()}
     };
-}
-
-void MonitorController::applyAlarmIndicator()
-{
-    const ResponseLevel level = currentLevel();
-    const bool isMutedNow = isMuted();
-
-    if(level != ResponseLevel::None)
-    {
-        const bool isEmergency = level == ResponseLevel::Emergency;
-        if(isMutedNow)
-        {
-            m_alarmIndicator.apply(
-                isEmergency ? LedPattern::SteadyRed : LedPattern::SteadyOrange,
-                BuzzerPattern::Silent
-            );
-            return;
-        }
-        m_alarmIndicator.apply(
-            isEmergency ? LedPattern::BlinkingRed : LedPattern::BlinkingOrange,
-            isEmergency ? BuzzerPattern::HighPriority : BuzzerPattern::MediumPriority
-        );
-        return;
-    }
-    if(isTechnicalAlarmActive())
-    {
-        m_alarmIndicator.apply(
-            LedPattern::SteadyWhite,
-            isMutedNow ? BuzzerPattern::Silent : BuzzerPattern::LowPriority
-        );
-        return;
-    }
-    m_alarmIndicator.apply(
-        m_isNightMode ? LedPattern::Off : LedPattern::SteadyGreen,
-        BuzzerPattern::Silent
-    );
 }

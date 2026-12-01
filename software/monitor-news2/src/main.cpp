@@ -1,8 +1,11 @@
-#include "presentation/controllers/MonitorController.h"
+#include "application/prediction/DeteriorationForecast.h"
+#include "application/session/MonitoringSession.h"
 #include "infra/alarm/ConsoleAlarmIndicator.h"
-#include "infra/simulation/MockDeteriorationPredictor.h"
+#include "infra/prediction/XgboostJsonPredictor.h"
 #include "infra/simulation/MockScenario.h"
 #include "infra/simulation/MockVitalSignsSource.h"
+#include "infra/storage/SqliteForecastRepository.h"
+#include "presentation/controllers/MonitorController.h"
 
 #ifdef MONITOR_NEWS2_HARDWARE
 #include "infra/max30102/Max30102VitalSignsSource.h"
@@ -13,14 +16,17 @@
 
 #include <QCommandLineParser>
 #include <QDateTime>
+#include <QDir>
 #include <QDirIterator>
 #include <QFontDatabase>
 #include <QGuiApplication>
 #include <QQmlApplicationEngine>
 #include <QQuickWindow>
 #include <QSocketNotifier>
+#include <QStandardPaths>
 
 #include <csignal>
+#include <memory>
 
 namespace
 {
@@ -58,6 +64,51 @@ void saveScreenshot(QQmlApplicationEngine& engine)
     {
         qInfo().noquote() << "captura de tela:" << path;
     }
+}
+
+// Modelo embutido no executável (model/, recurso :/model); MONITOR_NEWS2_MODEL_DIR troca por
+// outra pasta com xgb_news2.json e metadata.json sem recompilar.
+std::unique_ptr<XgboostJsonPredictor> loadPredictor()
+{
+    const QString directory = qEnvironmentVariable(
+        "MONITOR_NEWS2_MODEL_DIR", QStringLiteral(":/model")
+    );
+    QString error;
+    std::unique_ptr<XgboostJsonPredictor> predictor = XgboostJsonPredictor::load(
+        directory + QStringLiteral("/xgb_news2.json"),
+        directory + QStringLiteral("/metadata.json"),
+        error
+    );
+    if(predictor)
+    {
+        qInfo().noquote() << "predição: modelo com" << predictor->treeCount() << "árvores de"
+                          << directory;
+    }
+    else
+    {
+        qWarning().noquote() << "predição indisponível:" << error;
+    }
+    return predictor;
+}
+
+// Plantão e horas da predição em <dados do app>/forecast.sqlite (no equipamento,
+// /root/.local/share/monitor-news2); MONITOR_NEWS2_DATA_DIR troca a pasta.
+std::unique_ptr<SqliteForecastRepository> openForecastRepository()
+{
+    const QString directory = qEnvironmentVariable(
+        "MONITOR_NEWS2_DATA_DIR",
+        QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation)
+    );
+    QDir().mkpath(directory);
+    const QString path = QDir(directory).filePath(QStringLiteral("forecast.sqlite"));
+    QString error;
+    std::unique_ptr<SqliteForecastRepository> repository =
+        SqliteForecastRepository::open(path, error);
+    if(!repository)
+    {
+        qWarning().noquote() << "plantão sem persistência:" << path << error;
+    }
+    return repository;
 }
 
 void loadBundledFonts()
@@ -122,14 +173,12 @@ int main(int argc, char* argv[])
         parser.value(deteriorationOption).toInt()
     );
 #endif
-    MockDeteriorationPredictor predictor;
+    const std::unique_ptr<XgboostJsonPredictor> predictor = loadPredictor();
+    const std::unique_ptr<SqliteForecastRepository> repository = openForecastRepository();
+    DeteriorationForecast forecast(predictor.get(), repository.get());
     ConsoleAlarmIndicator alarmIndicator;
-    MonitorController controller(
-        MockScenario::createSession(),
-        vitalSignsSource,
-        predictor,
-        alarmIndicator
-    );
+    MonitoringSession session(MockScenario::createSession(), forecast, alarmIndicator);
+    MonitorController controller(session, vitalSignsSource);
     MonitorController::setInstance(&controller);
     controller.start();
 

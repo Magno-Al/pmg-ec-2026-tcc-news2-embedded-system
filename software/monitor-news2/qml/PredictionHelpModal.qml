@@ -67,17 +67,18 @@ Rectangle {
                                       + "ou mais nas próximas 6 horas? O resultado é \"risco de "
                                       + "piora\" ou \"sem alerta\"." },
                             { title: "Quando roda",
-                              detail: "De hora em hora, usando as últimas 6 h de sinais vitais. "
-                                      + "Até completar 6 h de monitoramento aparece "
-                                      + "\"estimando\", com o tempo que falta." },
+                              detail: "De hora em hora, com a mediana de cada sinal vital na "
+                                      + "hora atual e na anterior. A primeira sai 2 h após o "
+                                      + "início do plantão; sem PA registrada, mostra o que "
+                                      + "falta." },
                             { title: "Como agir",
                               detail: "\"Risco de piora\" antecipa, não confirma: reavalie o "
                                       + "paciente e antecipe aferições. \"Sem alerta\" não "
                                       + "dispensa o protocolo do NEWS2." },
                             { title: "Limites",
-                              detail: "Modelo XGBoost com revocação de 0,765: cerca de 1 em cada "
-                                      + "4 pioras não é antecipada. Sem o sensor de dedo, a "
-                                      + "predição pausa." }
+                              detail: "Modelo XGBoost com limiar para revocação de 0,8: cerca "
+                                      + "de 1 em cada 5 pioras não é antecipada. Sem o sensor "
+                                      + "de dedo, a predição pausa." }
                         ]
 
                         Column {
@@ -155,8 +156,8 @@ Rectangle {
                 UiText {
                     anchors.verticalCenter: parent.verticalCenter
                     width: parent.width - closeButton.width - parent.spacing
-                    text: "Desempenho medido: AUROC 0,866 · AUPRC 0,773 · revocação 0,765. "
-                          + "Cerca de 1 em cada 4 deteriorações não é antecipada — a predição "
+                    text: "Desempenho no teste: AUROC 0,876 · AUPRC 0,838 · revocação 0,8. "
+                          + "Cerca de 1 em cada 5 deteriorações não é antecipada — a predição "
                           + "complementa o NEWS2, não o substitui."
                     lineHeight: 1.2
                     wrapMode: Text.WordWrap

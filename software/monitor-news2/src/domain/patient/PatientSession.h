@@ -52,15 +52,8 @@ struct ScoreLogEntry
     int intervalMinutes = 0;
 };
 
-struct PredictionState
-{
-    std::optional<int> probability;
-    std::optional<int> previousProbability;
-    qint64 lastRunAt = 0;
-};
-
 // Registros de um plantão. Fora de um plantão nada é registrado: o monitor segue mostrando
-// sinais e escore ao vivo, mas não há log, histórico, evolução nem janela para a predição.
+// sinais e escore ao vivo, mas não há log, histórico, evolução nem predição.
 struct PatientSession
 {
     PatientInfo patient;
@@ -73,5 +66,4 @@ struct PatientSession
     QVector<ClinicalEvent> events;
     QVector<ScoreLogEntry> scoreLog;
     QVector<VitalSample> vitalHistory;
-    PredictionState prediction;
 };
