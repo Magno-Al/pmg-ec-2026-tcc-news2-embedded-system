@@ -42,6 +42,8 @@ private slots:
     void test_hourValueIsTheMedianOfItsBlocks();
     void test_blockWithoutTheVitalDoesNotCount();
     void test_hourWithoutBlocksIsEmpty();
+    void test_valueMeasuredBeforeTheOldestHourIsCarriedIntoIt();
+    void test_carriedValueIsTheLastOneBeforeTheOldestHour();
 };
 
 void SlidingHoursTest::test_noHourBeforeTheFirstHourOfTheShift()
@@ -101,6 +103,35 @@ void SlidingHoursTest::test_hourWithoutBlocksIsEmpty()
     QCOMPARE(hours.size(), size_t(2));
     QCOMPARE(hours[0][ModelVital::HeartRate], 27.5);
     QVERIFY(!hours[1][ModelVital::HeartRate]);
+}
+
+void SlidingHoursTest::test_valueMeasuredBeforeTheOldestHourIsCarriedIntoIt()
+{
+    // PA digitada no primeiro bloco do plantão: às 2:05 as horas começam em 0:05
+    std::vector<VitalsBlock> blocks = blocksUntil(125);
+    blocks[0][ModelVital::SystolicPressure] = 118.0;
+
+    const std::vector<HourlyVitals> hours =
+        SlidingHours::endingAt(blocks, ShiftStart, ShiftStart + 125 * Minute);
+
+    QCOMPARE(hours[0][ModelVital::SystolicPressure], 118.0);
+    // as demais horas ficam vazias: o forward-fill do preditor repete o valor
+    QVERIFY(!hours[1][ModelVital::SystolicPressure]);
+    // um sinal medido na própria hora não é trocado
+    QCOMPARE(hours[0][ModelVital::HeartRate], 32.5);
+}
+
+void SlidingHoursTest::test_carriedValueIsTheLastOneBeforeTheOldestHour()
+{
+    std::vector<VitalsBlock> blocks = {block(0, std::nullopt), block(5, std::nullopt)};
+    blocks[0][ModelVital::SystolicPressure] = 140.0;
+    blocks[1][ModelVital::SystolicPressure] = 118.0;
+
+    const std::vector<HourlyVitals> hours =
+        SlidingHours::endingAt(blocks, ShiftStart, ShiftStart + 70 * Minute);
+
+    QCOMPARE(hours.size(), size_t(1));
+    QCOMPARE(hours[0][ModelVital::SystolicPressure], 118.0);
 }
 
 QTEST_APPLESS_MAIN(SlidingHoursTest)

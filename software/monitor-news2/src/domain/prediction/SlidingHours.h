@@ -14,7 +14,9 @@ constexpr qint64 HourMilliseconds = 3'600'000;
 
 // Horas completas dentro do plantão que terminam em end, da mais antiga para a mais recente
 // (a última é [end - 1 h, end)). Cada sinal vital da hora é a mediana das medianas dos blocos
-// que começam nela; uma hora sem bloco medido fica vazia.
+// que começam nela; uma hora sem bloco medido fica vazia. Na hora mais antiga, o sinal vital
+// sem medida recebe o último valor medido antes dela (a PA digitada no começo do plantão, por
+// exemplo), como o forward-fill do treino faria se visse esse trecho.
 std::vector<HourlyVitals> endingAt(
     const std::vector<VitalsBlock>& blocks,
     qint64 shiftStartedAt,
