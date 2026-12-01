@@ -5,6 +5,11 @@ config BR2_PACKAGE_PYTHON_PREDICTION_WHEELS
 	depends on BR2_PACKAGE_PYTHON3
 	# instala o proprio numpy 2: o do Buildroot (1.25) nao serve ao scipy
 	depends on !BR2_PACKAGE_PYTHON_NUMPY
+	# o scipy descompacta as strings dos modulos Cython com zlib ja no
+	# import; bz2 e lzma sao usados pela leitura de arquivos do numpy
+	select BR2_PACKAGE_PYTHON3_ZLIB
+	select BR2_PACKAGE_PYTHON3_BZIP2
+	select BR2_PACKAGE_PYTHON3_XZ
 	help
 	  numpy, scipy e xgboost para o preditor do machine_learning
 	  (news2Predictor.py), a partir das wheels oficiais de aarch64 do
