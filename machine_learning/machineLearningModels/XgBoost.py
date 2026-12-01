@@ -9,7 +9,7 @@ from machineLearningModels.evaluation import (evaluateBySubset, chooseThreshold,
 
 #hiperparâmetros obtidos no fine-tuning (FineTuning/RandomSearch.py) — usados no train() e na validação cruzada
 XGB_PARAMS = dict(
-    n_estimators=756,
+    n_estimators=829,  #escolhido pelo early stopping na validação durante o random search
     max_depth=4,
     learning_rate=0.038,
     subsample=0.63,

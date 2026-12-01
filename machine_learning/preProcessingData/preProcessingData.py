@@ -237,12 +237,14 @@ class PreProcessing:
         if pd.isna(temp):
             return np.nan
         if temp <= 35.0:
+            return 3
+        if temp <= 36.0:
             return 1
-        if temp <= 38.0:
+        if temp <= 38:
             return 0
-        if temp <= 39.0:
-            return 1
-        return 2
+        if temp >= 39.0:
+            return 2
+        return 1
 
     def score_o2(self, fio2):  # O2 suplementar (FiO2 em fração)
         #sem registro de FiO2 (ou registro implausível, já anulado em applyPlausability)
