@@ -23,7 +23,7 @@
     "news2_lag1",
     "news2_delta"
   ],
-  "threshold": 0.45851194858551025,
+  "threshold": 0.45142972469329834,
   "target_recall": 0.8,
   "horizon_hours": 6,
   "news2_risk_threshold": 5,
@@ -56,7 +56,7 @@
   "room_air_fio2": 0.21,
   "fio2_ffill_limit": 4,
   "xgb_params": {
-    "n_estimators": 756,
+    "n_estimators": 829,
     "max_depth": 4,
     "learning_rate": 0.038,
     "subsample": 0.63,
@@ -68,11 +68,11 @@
     "eval_metric": "aucpr",
     "random_state": 42
   },
-  "scale_pos_weight": 1.5614615998909254,
+  "scale_pos_weight": 1.4462432763404691,
   "test_metrics": {
-    "auprc": 0.8384869276903452,
-    "auroc": 0.8756504546298364
+    "auprc": 0.8447129497034893,
+    "auroc": 0.8731722214254254
   },
   "xgboost_version": "3.3.0",
-  "exported_at": "2026-11-26T08:40:48"
+  "exported_at": "2026-12-01T20:09:10"
 }

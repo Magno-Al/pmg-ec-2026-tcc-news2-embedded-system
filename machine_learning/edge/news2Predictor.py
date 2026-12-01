@@ -68,9 +68,11 @@ def score_hr(hr):
 
 
 def score_temp(temp):
-    if temp <= 35.0: return 1
+    #<=35.0 -> 3 | 35.1–36.0 -> 1 | 36.1–38.0 -> 0 | 38.1–38.9 -> 1 | >=39.0 -> 2 (igual a preProcessingData.py)
+    if temp <= 35.0: return 3
+    if temp <= 36.0: return 1
     if temp <= 38.0: return 0
-    if temp <= 39.0: return 1
+    if temp < 39.0: return 1
     return 2
 
 
