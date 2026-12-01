@@ -34,13 +34,14 @@ svmTrainer.featureImportance()
 
 ## Para aplicação de fine-tuning aos modelos de ML
 from machineLearningModels.FineTuning.RandomSearch import RandomSearch
-
+'''
 X_train, X_val, X_test, y_train, y_val, y_test = data.splitByPatient()
-
+'''
+'''
 search = RandomSearch(X_train, X_val, y_train, y_val)
 best_xgb, results_xgb = search.searchXgBoost()
 best_rf, results_rf = search.searchRandomForest()
 best_svm, results_svm = search.searchSVM()
-
+'''
 
 

@@ -16,8 +16,8 @@ from machineLearningModels.evaluation import (evaluateBySubset, chooseThreshold,
 #SVC com kernel exato escala entre O(n²) e O(n³) e é inviável nas ~790 mil linhas de treino.
 #Por isso o kernel RBF é aproximado (Nyström) e a margem é otimizada por um SVM linear.
 SVM_PARAMS = dict(
-    gamma=0.01,  #alcance do kernel RBF
-    C=1.0,  #inverso da regularização
+    gamma=0.00266,  #alcance do kernel RBF
+    C=2.137,  #inverso da regularização
     n_components=300,  #pontos de referência do Nyström (define memória e custo da predição)
 )
 #o Nyström gera uma matriz densa de n_components colunas: com 300 colunas, treinar com as
