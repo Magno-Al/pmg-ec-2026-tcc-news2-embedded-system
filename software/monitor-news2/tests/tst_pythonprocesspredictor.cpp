@@ -190,7 +190,7 @@ void PythonProcessPredictorTest::test_machineLearningPredictorAnswersTheExported
     QTRY_VERIFY_WITH_TIMEOUT(answer.isDone, 30000);
 
     QVERIFY2(answer.prediction.error.isEmpty(), qPrintable(answer.prediction.error));
-    QVERIFY(std::abs(*answer.prediction.probability - 0.8708950281143188) < 1e-9);
+    QVERIFY(std::abs(*answer.prediction.probability - 0.8539214134216309) < 1e-9);
     QVERIFY(answer.prediction.isAlert);
 }
 

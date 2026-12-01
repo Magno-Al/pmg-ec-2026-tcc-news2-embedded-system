@@ -148,7 +148,7 @@ tela: a resposta chega pelo laço de eventos.
   no treino (`StreamingNews2Predictor`). Com 1 h só existe t, e a execução devolve o que falta;
   a primeira probabilidade sai com 2 h (t e t-1), e só depois de a PA ter sido registrada ao
   menos uma vez. Depois disso, uma probabilidade nova a cada 5 min.
-- **Alerta:** o do preditor (limiar do `metadata.json`, 0,459, escolhido para revocação de 0,8
+- **Alerta:** o do preditor (limiar do `metadata.json`, 0,451, escolhido para revocação de 0,8
   na validação).
 - **Persistência:** o início do plantão, os blocos fechados e as execuções ficam em
   `forecast.sqlite` (`/root/.local/share/monitor-news2` no equipamento;

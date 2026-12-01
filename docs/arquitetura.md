@@ -125,8 +125,6 @@ oficiais de aarch64 (pacote `python-prediction-wheels` do Buildroot).
 
 ## Pendências
 
-- Temperatura na regra de NEWS2 do treino (≤ 35,0 °C vale 1; 35,1–36,0 °C vale 0), diferente
-  da tabela oficial: a analisar no retreino.
 - FiO₂ real: pedir o fluxo de O₂ ou a FiO₂ no registro manual.
 - `AlarmIndicator` real (LED e buzzer por GPIO).
 - Gravar o restante do plantão (log, evolução, PA/O₂), hoje só em memória.

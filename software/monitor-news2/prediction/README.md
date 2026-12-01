@@ -7,7 +7,7 @@ pelo stdin, lê o resultado no stdout e o processo encerra
 
 | Arquivo | Origem |
 |---|---|
-| `edge/news2Predictor.py`, `edge/model/`, `edge/requirements.txt` | cópia sem alterações de `machine_learning/edge/` (commit `c3fb8c1` da `master`, Pedro Caillaux) |
+| `edge/news2Predictor.py`, `edge/model/`, `edge/requirements.txt` | cópia sem alterações de `machine_learning/edge/` (commit `a6baeee` da `master`, Pedro Caillaux) |
 | `predict_shift.py` | entrada do app: lê as horas, alimenta o `StreamingNews2Predictor` e imprime o resultado |
 
 Entrada e saída do `predict_shift.py`:
@@ -17,7 +17,7 @@ echo '{"horas": [
   {"Resp": 18, "O2Sat": 96, "SBP": 125, "HR": 88, "Temp": 37.2, "FiO2": 0.21},
   {"Resp": 23, "O2Sat": 93, "SBP": 108, "HR": 104, "Temp": 38.1, "FiO2": 0.21}
 ]}' | python3 predict_shift.py
-# {"probabilidade": 0.8708950281143188, "alerta": true, "limiar": 0.45851194858551025, ...}
+# {"probabilidade": 0.8539214134216309, "alerta": true, "limiar": 0.45142972469329834, ...}
 ```
 
 Uma leitura por hora, em ordem, com `null` para o sinal vital não medido na hora (o
