@@ -1,12 +1,35 @@
 #include "infra/max30102/Max30102VitalSignsSource.h"
 
-#include "infra/max30102/Max30102Acquisition.h"
+#include "application/acquisition/PpgAcquisition.h"
+#include "infra/trace/CsvAcquisitionTrace.h"
 
+#include <QDebug>
 #include <QMetaObject>
+
+namespace
+{
+
+std::unique_ptr<AcquisitionTrace> traceFromEnvironment()
+{
+    const QString path = qEnvironmentVariable("MONITOR_NEWS2_TRACE");
+    if(path.isEmpty())
+    {
+        return nullptr;
+    }
+    std::unique_ptr<AcquisitionTrace> trace = CsvAcquisitionTrace::open(path);
+    if(trace)
+    {
+        qInfo().noquote() << "traço em" << path;
+    }
+    return trace;
+}
+
+}
 
 Max30102VitalSignsSource::Max30102VitalSignsSource(QObject* parent)
     : VitalSignsSource{parent}
-    , m_acquisition(new Max30102Acquisition)
+    , m_trace(traceFromEnvironment())
+    , m_acquisition(new PpgAcquisition(m_sensor, m_trace.get()))
 {
     m_acquisitionThread.setObjectName(QStringLiteral("max30102"));
     m_acquisition->moveToThread(&m_acquisitionThread);
@@ -15,11 +38,11 @@ Max30102VitalSignsSource::Max30102VitalSignsSource(QObject* parent)
         m_acquisition, &QObject::deleteLater
     );
     connect(
-        m_acquisition, &Max30102Acquisition::pulseOximetryMeasured,
+        m_acquisition, &PpgAcquisition::pulseOximetryMeasured,
         this, &VitalSignsSource::pulseOximetryMeasured
     );
     connect(
-        m_acquisition, &Max30102Acquisition::fingerContactChanged,
+        m_acquisition, &PpgAcquisition::fingerContactChanged,
         this, &VitalSignsSource::fingerContactChanged
     );
     connect(
@@ -47,6 +70,6 @@ void Max30102VitalSignsSource::start()
         return;
     }
     m_acquisitionThread.start();
-    QMetaObject::invokeMethod(m_acquisition, &Max30102Acquisition::start, Qt::QueuedConnection);
+    QMetaObject::invokeMethod(m_acquisition, &PpgAcquisition::start, Qt::QueuedConnection);
     m_thermometer.start();
 }

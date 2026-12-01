@@ -1,6 +1,6 @@
 #pragma once
 
-#include "domain/ppg/PpgProcessor.h"
+#include "domain/ppg/PpgSample.h"
 
 #include <cmath>
 #include <cstdint>
@@ -16,7 +16,7 @@ public:
     double respiratoryRate = 15.0;
     double ratio = 0.6;
     double noiseCounts = 30.0;
-    double sampleRateHz = PpgProcessor::SampleRateHz;
+    double sampleRateHz = Ppg::SampleRateHz;
 
     PpgSample next()
     {

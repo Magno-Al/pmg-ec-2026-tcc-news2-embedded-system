@@ -1,5 +1,5 @@
 #include "SyntheticPpg.h"
-#include "domain/ppg/PpgProcessor.h"
+#include "application/monitoring/PpgProcessor.h"
 
 #include <QTest>
 

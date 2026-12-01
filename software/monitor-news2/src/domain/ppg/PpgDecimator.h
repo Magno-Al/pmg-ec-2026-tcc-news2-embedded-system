@@ -1,6 +1,6 @@
 #pragma once
 
-#include "domain/ppg/PpgProcessor.h"
+#include "domain/ppg/PpgSample.h"
 
 #include <cstdint>
 #include <vector>

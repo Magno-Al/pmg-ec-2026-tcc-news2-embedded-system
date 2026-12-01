@@ -28,8 +28,32 @@ add_library(monitor_core STATIC
     src/domain/vital-signs/TrendTracker.h
     src/domain/vital-signs/TrendTracker.cpp
     src/domain/ppg/Biquad.h
-    src/domain/ppg/PpgProcessor.h
-    src/domain/ppg/PpgProcessor.cpp
+    src/domain/ppg/PpgSample.h
+    src/domain/ppg/Statistics.h
+    src/domain/ppg/FingerContactDetector.h
+    src/domain/ppg/FingerContactDetector.cpp
+    src/domain/ppg/PulseWaveAnalyzer.h
+    src/domain/ppg/PulseWaveAnalyzer.cpp
+    src/domain/ppg/HeartRateEstimator.h
+    src/domain/ppg/HeartRateEstimator.cpp
+    src/domain/ppg/BeatRegularity.h
+    src/domain/ppg/BeatRegularity.cpp
+    src/domain/ppg/OxygenSaturationEstimator.h
+    src/domain/ppg/OxygenSaturationEstimator.cpp
+    src/domain/ppg/RespiratoryRateEstimator.h
+    src/domain/ppg/RespiratoryRateEstimator.cpp
+    src/application/monitoring/PlethysmographyDisplay.h
+    src/application/monitoring/PlethysmographyDisplay.cpp
+    src/application/monitoring/RespirationDisplay.h
+    src/application/monitoring/RespirationDisplay.cpp
+    src/application/monitoring/PpgProcessor.h
+    src/application/monitoring/PpgProcessor.cpp
+    src/domain/ppg/PpgSensor.h
+    src/application/acquisition/AcquisitionTrace.h
+    src/application/acquisition/PpgAcquisition.h
+    src/application/acquisition/PpgAcquisition.cpp
+    src/infra/trace/CsvAcquisitionTrace.h
+    src/infra/trace/CsvAcquisitionTrace.cpp
     src/application/monitoring/LiveSignalBuffer.h
     src/application/monitoring/LiveSignalBuffer.cpp
     src/domain/ppg/PipelineVitalsEstimator.h
@@ -60,8 +84,6 @@ if(MONITOR_NEWS2_HARDWARE)
     target_sources(monitor_core PRIVATE
         src/infra/max30102/Max30102.h
         src/infra/max30102/Max30102.cpp
-        src/infra/max30102/Max30102Acquisition.h
-        src/infra/max30102/Max30102Acquisition.cpp
         src/infra/max30102/Max30102VitalSignsSource.h
         src/infra/max30102/Max30102VitalSignsSource.cpp
     )
@@ -150,3 +172,5 @@ add_monitor_test(tst_ds18b20thermometer)
 add_monitor_test(tst_max30102fifo)
 add_monitor_test(tst_ppgdecimator)
 add_monitor_test(tst_livesignalbuffer)
+add_monitor_test(tst_ppgacquisition)
+add_monitor_test(tst_ppgestimators)

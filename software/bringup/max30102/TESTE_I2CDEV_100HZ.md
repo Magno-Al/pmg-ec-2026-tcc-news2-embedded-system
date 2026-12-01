@@ -99,7 +99,7 @@ Copie `/tmp/i2cdev.csv` e `/tmp/i2cdev.log` para o PC. As linhas do traço são:
 | Medida | Como obter |
 |---|---|
 | Taxa efetiva (100 Hz) | `100 × correcao` na última linha `p`. A correção é a taxa medida a 25 Hz dividida por 25, e vale a partir de 20 s; o fator é limitado a ±5%. Confira também pela contagem de linhas `s` × 4 dividida pela duração. |
-| Amostras perdidas | Última coluna das linhas `p`. Avisos `FIFO do chip transbordou` no log. |
+| Amostras perdidas | Última coluna das linhas `p`. Avisos `MAX30102: amostras descartadas pelo sensor` no log. |
 | FC exibida | Coluna `fc`. `fc_refinada` é a do ppg-pipeline a 100 Hz, `fc_processor` é a do `PpgProcessor`. |
 | Tempo até a 1ª FC refinada | `ms` da primeira linha `p` com `fc_refinada > 0`, menos o `ms` da primeira linha `s` com `contato = 1`. |
 | Tempo de cálculo por janela | Saída do `pipeline-window-benchmark` (média e máximo da linha `refined`). |

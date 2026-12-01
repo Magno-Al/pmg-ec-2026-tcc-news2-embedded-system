@@ -32,7 +32,7 @@ ppg-pipeline (FC) e a média de cada 4 (25 Hz) ao `PpgProcessor`. As amostras qu
 chip descarta com a FIFO cheia são contadas (aviso no log e coluna `amostras_perdidas` do
 traço).
 
-A leitura e o cálculo rodam na thread `max30102` (`Max30102Acquisition`), separada da thread da
+A leitura e o cálculo rodam na thread `max30102` (`PpgAcquisition`), separada da thread da
 interface; a `Max30102VitalSignsSource` só repassa os sinais para o `MonitorController`. A FIFO
 do chip guarda 320 ms de amostras, e travamentos da interface (carga do QML, captura de tela)
 não atrasam mais a leitura. Na thread de aquisição, o pior atraso é uma janela da FC do pipeline
@@ -90,13 +90,15 @@ O código segue camadas, com a dependência sempre apontando para dentro:
 | Pasta | Conteúdo |
 |---|---|
 | `src/domain/vital-signs` | `VitalSigns`, `TrendTracker` e a interface `VitalSignsSource` |
-| `src/domain/ppg` | processamento do PPG: `PpgProcessor`, `PipelineVitalsEstimator`, filtros |
+| `src/domain/ppg` | PPG: interface `PpgSensor`, contato do dedo, onda de pulso, estimadores de FC, SpO₂ e FR, `PipelineVitalsEstimator` |
 | `src/domain/news2` | tabela e níveis de resposta do NEWS2 |
 | `src/domain/alarm` | `AlarmPolicy` e a interface `AlarmIndicator` (LED/buzzer) |
 | `src/domain/patient` | `PatientSession`: registros do plantão |
 | `src/domain/prediction` | interface `DeteriorationPredictor` (NEWS2 ≥ 5 em 6 h) |
-| `src/application/monitoring` | `LiveSignalBuffer`: curvas da aquisição para a tela |
-| `src/infra/max30102` | MAX30102 por i2c-dev, thread de aquisição e a fonte real |
+| `src/application/acquisition` | `PpgAcquisition`: leitura do sensor e cálculo, na thread própria |
+| `src/application/monitoring` | `PpgProcessor` (liga as peças do PPG), curvas da tela e `LiveSignalBuffer` |
+| `src/infra/max30102` | MAX30102 por i2c-dev (implementa `PpgSensor`) e a fonte real do equipamento |
+| `src/infra/trace` | traço de depuração da aquisição em CSV |
 | `src/infra/ds18b20` | `Ds18b20Thermometer` (1-Wire) |
 | `src/infra/simulation` | fontes simuladas para o PC e os sinais de partida do leito 14-B |
 | `src/infra/alarm` | `ConsoleAlarmIndicator` (LED/buzzer impressos no console) |

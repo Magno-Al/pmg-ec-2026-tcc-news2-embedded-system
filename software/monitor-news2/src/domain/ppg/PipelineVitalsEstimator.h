@@ -1,6 +1,6 @@
 #pragma once
 
-#include "domain/ppg/PpgProcessor.h"
+#include "domain/ppg/PpgSample.h"
 
 #include <PPGBuffer.hpp>
 #include <PPGFilter.hpp>
@@ -31,7 +31,7 @@ public:
     };
 
     explicit PipelineVitalsEstimator(
-        int sampleRateHz = int(PpgProcessor::SampleRateHz),
+        int sampleRateHz = int(Ppg::SampleRateHz),
         Outputs outputs = Outputs::All
     );
 
