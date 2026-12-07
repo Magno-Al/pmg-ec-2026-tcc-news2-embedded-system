@@ -31,15 +31,17 @@ flowchart LR
 
 ## Organização do repositório
 
-| Pasta | Conteúdo | Situação na `master` |
-|---|---|---|
-| [`machine_learning/`](machine_learning/) | Pré-processamento, treino e avaliação dos modelos, e preditor para a Raspberry Pi | Disponível |
-| [`docs/`](docs/) | Fontes LaTeX do artigo e dos slides | Disponível |
-| `buildroot/` | Imagem Linux do dispositivo | Em integração |
-| `software/` | Aplicação Qt e processamento do PPG | Em integração |
-| `firmware/`, `hardware/` | Reservadas | Vazias |
+| Pasta | Conteúdo |
+|---|---|
+| [`machine_learning/`](machine_learning/) | Pré-processamento, treino e avaliação dos modelos, e preditor para a Raspberry Pi |
+| [`buildroot/`](buildroot/) | Imagem Linux do dispositivo |
+| [`software/monitor-news2/`](software/monitor-news2/) | Aplicação Qt do monitor |
+| [`software/ppg-pipeline/`](software/ppg-pipeline/) | Processamento do sinal PPG |
+| [`software/bringup/`](software/bringup/) | Testes de bancada do MAX30102 |
+| [`docs/`](docs/) | [Arquitetura da aplicação](docs/arquitetura.md), [fluxos do sistema](docs/fluxos-do-sistema.md) e fontes LaTeX do artigo e dos slides |
+| `firmware/`, `hardware/` | Reservadas, ainda vazias |
 
-O sistema operacional e o software embarcado estão na branch [`feat/arquitetura-camadas-predicao`](https://github.com/Magno-Al/pmg-ec-2026-tcc-news2-embedded-system/tree/feat/arquitetura-camadas-predicao), ainda não mesclada na `master`.
+O código que roda na Raspberry Pi fica em `software/`. A comparação entre os métodos de processamento do PPG está em [`comparativo.md`](comparativo.md).
 
 ## Modelo preditivo
 
@@ -124,11 +126,9 @@ O custo aproximado do protótipo é de R$ 700,00.
 
 ## Software embarcado
 
-Os links desta seção apontam para a branch de integração.
-
-- **Sistema operacional:** imagem gerada com o Buildroot 2025.02, com kernel Linux 6.6 de 64 bits e BusyBox. A aplicação abre em tela cheia ao fim do boot. ([`buildroot/`](https://github.com/Magno-Al/pmg-ec-2026-tcc-news2-embedded-system/tree/feat/arquitetura-camadas-predicao/buildroot))
-- **Aplicação:** C++ e Qt 6, organizada em camadas de domínio, aplicação, infraestrutura e apresentação. No PC, roda com sinais simulados. ([`software/monitor-news2/`](https://github.com/Magno-Al/pmg-ec-2026-tcc-news2-embedded-system/tree/feat/arquitetura-camadas-predicao/software/monitor-news2))
-- **Processamento do PPG:** biblioteca em C++17, com validação em bases públicas. ([`software/ppg-pipeline/`](https://github.com/Magno-Al/pmg-ec-2026-tcc-news2-embedded-system/tree/feat/arquitetura-camadas-predicao/software/ppg-pipeline))
+- **Sistema operacional:** imagem gerada com o Buildroot 2025.02, com kernel Linux 6.6 de 64 bits e BusyBox. A aplicação abre em tela cheia ao fim do boot. ([`buildroot/`](buildroot/))
+- **Aplicação:** C++ e Qt 6, organizada em camadas de domínio, aplicação, infraestrutura e apresentação. No PC, roda com sinais simulados. ([`software/monitor-news2/`](software/monitor-news2/))
+- **Processamento do PPG:** biblioteca em C++17, com validação em bases públicas. ([`software/ppg-pipeline/`](software/ppg-pipeline/))
 - **Predição:** a aplicação executa o mesmo preditor Python de `machine_learning/edge`. Depois de preenchida a janela de observação, a probabilidade é atualizada a cada 5 minutos, e o histórico da predição é salvo em SQLite.
 
 O acionamento do buzzer pela aplicação ainda não está implementado no código; por enquanto, os alertas sonoros são apenas registrados no console.
@@ -136,7 +136,7 @@ O acionamento do buzzer pela aplicação ainda não está implementado no códig
 Para gerar a imagem do cartão SD, em um ambiente Linux:
 
 ```sh
-git clone --recurse-submodules -b feat/arquitetura-camadas-predicao https://github.com/Magno-Al/pmg-ec-2026-tcc-news2-embedded-system.git
+git clone --recurse-submodules https://github.com/Magno-Al/pmg-ec-2026-tcc-news2-embedded-system.git
 cd pmg-ec-2026-tcc-news2-embedded-system/buildroot
 make
 make flash SD=/dev/sdX       # apaga o cartão: confira o dispositivo antes
