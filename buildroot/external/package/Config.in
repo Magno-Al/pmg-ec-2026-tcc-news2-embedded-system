@@ -1,0 +1,2 @@
+source "$BR2_EXTERNAL_NEWS2_PATH/package/monitor-news2/Config.in"
+source "$BR2_EXTERNAL_NEWS2_PATH/package/python-prediction-wheels/Config.in"

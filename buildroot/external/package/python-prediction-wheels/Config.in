@@ -1,0 +1,22 @@
+config BR2_PACKAGE_PYTHON_PREDICTION_WHEELS
+	bool "python-prediction-wheels"
+	depends on BR2_aarch64
+	depends on BR2_TOOLCHAIN_USES_GLIBC
+	depends on BR2_PACKAGE_PYTHON3
+	# instala o proprio numpy 2: o do Buildroot (1.25) nao serve ao scipy
+	depends on !BR2_PACKAGE_PYTHON_NUMPY
+	# o scipy descompacta as strings dos modulos Cython com zlib ja no
+	# import; bz2 e lzma sao usados pela leitura de arquivos do numpy
+	select BR2_PACKAGE_PYTHON3_ZLIB
+	select BR2_PACKAGE_PYTHON3_BZIP2
+	select BR2_PACKAGE_PYTHON3_XZ
+	help
+	  numpy, scipy e xgboost para o preditor do machine_learning
+	  (news2Predictor.py), a partir das wheels oficiais de aarch64 do
+	  PyPI. O Buildroot nao tem pacote do xgboost, e o scipy exigiria
+	  um toolchain com Fortran. As versoes sao as do treino do modelo
+	  (xgboost 3.3.0); as bibliotecas nativas vem dentro das wheels.
+
+comment "python-prediction-wheels needs aarch64, glibc and python3 without python-numpy"
+	depends on !BR2_aarch64 || !BR2_TOOLCHAIN_USES_GLIBC || !BR2_PACKAGE_PYTHON3 \
+		|| BR2_PACKAGE_PYTHON_NUMPY
