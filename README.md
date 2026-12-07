@@ -1,72 +1,170 @@
-# Sistema Embarcado para Monitoramento e Predição de Deterioração Clínica Intra-Hospitalar
-A deterioração clínica de pacientes internados em enfermarias é frequentemente detectada
-de forma tardia, em razão do monitoramento intermitente dos sinais vitais. Este trabalho
-propõe um sistema embarcado de beira de leito que monitora continuamente os sinais vi-
-tais, calcula o escore de alerta precoce NEWS2 na borda e prediz sua evolução por meio
-de aprendizado de máquina. O dispositivo é construído sobre uma Raspberry Pi 3B+ com
-sistema operacional Linux customizado gerado pelo Buildroot, integrando sensores de fo-
-topletismografia e de temperatura, interface gráfica em Qt e periféricos de alerta. Para a
-predição, são comparados três modelos de vieses indutivos distintos (regressão logística,
-XGBoost e LSTM), treinados sobre uma base pública de pacientes hospitalizados. Como
-resultados preliminares, o hardware foi definido e adquirido, os pacotes do sistema operaci-
-onal embarcado foram definidos no Buildroot e a base de dados que fundamenta o modelo
-preditivo foi normalizada e preparada para o treinamento. Os avanços confirmam a vi-
-abilidade da solução, cuja finalização e validação serão conduzidas na etapa seguinte do
-trabalho.
+# Phylax
+
+**Dispositivo de baixo custo para automatização do NEWS2 e predição de deterioração clínica na borda**
+
+Trabalho de Conclusão de Curso em Engenharia de Computação, PUC Minas, 2026.
+
+O Phylax é um protótipo de monitor de beira de leito para enfermarias. Ele mede os sinais vitais continuamente, calcula o escore de alerta precoce **NEWS2** (*National Early Warning Score 2*) e estima a probabilidade de o paciente atingir **NEWS2 ≥ 5 nas próximas 6 horas**. Todo o processamento é feito no próprio dispositivo, uma Raspberry Pi 3B+ com Linux customizado via Buildroot, sem depender de servidores externos.
+
+> **Aviso:** protótipo acadêmico, sem validação clínica. Não deve ser usado para diagnóstico nem para decisões sobre pacientes.
+
+## Como funciona
+
+```mermaid
+flowchart LR
+    MAX["MAX30102<br/>(PPG)"] --> PROC["Processamento<br/>FC, SpO₂ e FR"]
+    DS["DS18B20"] --> TEMP["Temperatura"]
+    MAN["Registro manual<br/>PA sistólica e O₂ suplementar"] --> NEWS
+    PROC --> NEWS["NEWS2 atual"]
+    TEMP --> NEWS
+    NEWS --> ML["XGBoost<br/>NEWS2 ≥ 5 em 6 h?"]
+    NEWS --> UI["Interface Qt<br/>(display de 7 pol.)"]
+    ML --> UI
+```
+
+| Parâmetro do NEWS2 | Origem no dispositivo |
+|---|---|
+| Frequência cardíaca, SpO₂ e frequência respiratória | MAX30102 (fotopletismografia) |
+| Temperatura | DS18B20 |
+| Pressão arterial sistólica e oxigênio suplementar | Registro manual na interface |
+| Nível de consciência | Não contemplado |
 
 ## Organização do repositório
-O repositório está organizado, essencialmente, em 4 pastas: 
-- buildroot: To-do
-- firmware: To-do
-- hardware: To-do
-- machine_learning: Modelos de Machine Learning, para cálculo e previsão da deterioração clínica do paciente
 
-## Buildroot
-- To-do
-## Firmware
-- To-do
+| Pasta | Conteúdo | Situação na `master` |
+|---|---|---|
+| [`machine_learning/`](machine_learning/) | Pré-processamento, treino e avaliação dos modelos, e preditor para a Raspberry Pi | Disponível |
+| [`docs/`](docs/) | Fontes LaTeX do artigo e dos slides | Disponível |
+| `buildroot/` | Imagem Linux do dispositivo | Em integração |
+| `software/` | Aplicação Qt e processamento do PPG | Em integração |
+| `firmware/`, `hardware/` | Reservadas | Vazias |
+
+O sistema operacional e o software embarcado estão na branch [`feat/arquitetura-camadas-predicao`](https://github.com/Magno-Al/pmg-ec-2026-tcc-news2-embedded-system/tree/feat/arquitetura-camadas-predicao), ainda não mesclada na `master`.
+
+## Modelo preditivo
+
+**Pergunta:** em algum momento das próximas 6 horas, o paciente atingirá NEWS2 ≥ 5?
+
+É uma classificação binária. O limiar 5 é o ponto de corte do NEWS2 para resposta clínica urgente.
+
+### Dados
+
+Os modelos usam a base pública [PhysioNet/CinC Challenge 2019](https://physionet.org/content/challenge-2019/1.0.0/), com registros horários de 40.336 pacientes de UTI de dois sistemas hospitalares. A base foi criada para predição de sepse, mas o rótulo de sepse **não é usado**: o alvo é calculado a partir do NEWS2 de cada hora.
+
+### Pré-processamento
+
+1. Valores fisiologicamente implausíveis são tratados como ausentes.
+2. Os valores ausentes recebem a última medição anterior do mesmo paciente (*forward-fill* causal). A FiO₂ é propagada por até 4 h e, depois disso, assume-se ar ambiente (0,21).
+3. O NEWS2 é calculado a cada hora, sem o nível de consciência, que não existe na base. FiO₂ > 0,21 conta como oxigênio suplementar.
+4. São mantidas as horas com 1 h de histórico e 6 h de futuro, o que resulta em 1.126.517 exemplos.
+5. Os dados são divididos **por paciente** em treino (27.069), validação (3.868) e teste (7.735).
+
+As 21 variáveis de entrada são o valor atual, o valor de 1 h antes e a variação entre os dois, para seis sinais vitais (FR, SpO₂, PA sistólica, FC, temperatura e FiO₂) e para o próprio NEWS2. A descrição de cada uma está em [`features.json`](machine_learning/features.json).
+
+### Resultados
+
+Conjunto de teste com 226.655 registros de 7.735 pacientes e prevalência de 41,41%. O limiar de alarme foi escolhido na validação, para uma sensibilidade de 80%.
+
+| Métrica | XGBoost | Random Forest | SVM |
+|---|---|---|---|
+| AUROC | **0,8732** | 0,8705 | 0,8698 |
+| AUPRC | **0,8447** | 0,8406 | 0,8400 |
+| Sensibilidade | 0,8128 | **0,8139** | 0,8134 |
+| VPP | **0,7092** | 0,7040 | 0,7031 |
+| VPN | **0,8525** | 0,8522 | 0,8517 |
+| F1-score | **0,7575** | 0,7550 | 0,7542 |
+
+Na validação cruzada por paciente (5 *folds*), o XGBoost obteve AUROC de 0,8689 ± 0,0011 e AUPRC de 0,8377 ± 0,0015.
+
+Os três modelos têm desempenho muito próximo. O **XGBoost** foi escolhido para o dispositivo por ter o melhor resultado na maioria das métricas. As matrizes de confusão estão em [`machineLearningModels/results/`](machine_learning/machineLearningModels/results/).
+
+### Testar o preditor
+
+O modelo treinado está no repositório, então não é preciso baixar a base para fazer uma predição. Testado com Python 3.12; na Raspberry Pi, é necessário um sistema de 64 bits.
+
+```sh
+cd machine_learning/edge
+pip install -r requirements.txt
+python news2Predictor.py
+```
+
+O script roda um exemplo com as leituras da hora atual e da anterior:
+
+```
+{'probabilidade': 0.8539..., 'alerta': True, 'limiar': 0.4514..., 'news2_atual': 7, 'horizonte_horas': 6}
+```
+
+### Treinar e avaliar
+
+Baixe a base e gere o CSV consolidado conforme o [README de `machine_learning`](machine_learning/README.md#dados). Depois, dentro de `machine_learning/`:
+
+```sh
+pip install -r requirements.txt
+pip install matplotlib       # opcional, para gerar as figuras
+
+python main.py               # treina e avalia XGBoost, Random Forest e SVM
+python crossValidation.py    # validação cruzada por paciente
+python correlacao.py         # correlação de Spearman entre as variáveis e o alvo
+python exportModel.py        # treina o XGBoost final e exporta para edge/model/
+```
+
 ## Hardware
-- To-do
-## ML
-A metodologia parte de uma premissa central: em vez de classificar diretamente se o paciente terá ou não sepse, o modelo é responsável por **prever a evolução de valores fisiológicos** (como saturação de oxigênio e oxigenação sanguínea) e, a partir dessas previsões, calcular um **escore de alerta precoce**.
 
-O escore escolhido é o **NEWS 2** (*National Early Warning Score 2*), amplamente utilizado e validado na prática clínica. Assim, o fluxo do trabalho se organiza em três etapas:
+| Componente | Função | Conexão |
+|---|---|---|
+| Raspberry Pi 3B+ | Processamento | |
+| MAX30102 | Sinal PPG (vermelho e infravermelho) | I²C (GPIO2 e GPIO3) |
+| DS18B20 | Temperatura | 1-Wire (GPIO4, *pull-up* de 4,7 kΩ) |
+| Display de 7" com toque | Interface | HDMI e USB |
+| Buzzer | Alerta sonoro | GPIO18 |
+| Fonte de 5 V e 3 A | Alimentação | Micro-USB |
+| Ventiladores e invólucro em PETG | Refrigeração e proteção | |
 
-1. **Previsão dos sinais vitais** — o modelo de *Machine Learning* estima os valores fisiológicos futuros do paciente a partir de seus dados clínicos ao longo do tempo.
-2. **Cálculo do NEWS 2** — os valores previstos são convertidos no escore NEWS 2, que atribui uma pontuação de risco com base em faixas de normalidade de cada parâmetro.
-3. **Avaliação do quadro clínico** — o escore resultante indica o nível de deterioração e o risco de piora do paciente.
+O custo aproximado do protótipo é de R$ 700,00.
 
-A opção por esse caminho, em vez de uma predição direta do desfecho, se justifica pela **interpretabilidade clínica**: o NEWS 2 é uma ferramenta reconhecida pela equipe de saúde, o que aproxima o resultado do modelo da realidade assistencial e facilita sua eventual adoção.
+## Software embarcado
 
+Os links desta seção apontam para a branch de integração.
 
-### Abordagem metodológica
+- **Sistema operacional:** imagem gerada com o Buildroot 2025.02, com kernel Linux 6.6 de 64 bits e BusyBox. A aplicação abre em tela cheia ao fim do boot. ([`buildroot/`](https://github.com/Magno-Al/pmg-ec-2026-tcc-news2-embedded-system/tree/feat/arquitetura-camadas-predicao/buildroot))
+- **Aplicação:** C++ e Qt 6, organizada em camadas de domínio, aplicação, infraestrutura e apresentação. No PC, roda com sinais simulados. ([`software/monitor-news2/`](https://github.com/Magno-Al/pmg-ec-2026-tcc-news2-embedded-system/tree/feat/arquitetura-camadas-predicao/software/monitor-news2))
+- **Processamento do PPG:** biblioteca em C++17, com validação em bases públicas. ([`software/ppg-pipeline/`](https://github.com/Magno-Al/pmg-ec-2026-tcc-news2-embedded-system/tree/feat/arquitetura-camadas-predicao/software/ppg-pipeline))
+- **Predição:** a aplicação executa o mesmo preditor Python de `machine_learning/edge`. Depois de preenchida a janela de observação, a probabilidade é atualizada a cada 5 minutos, e o histórico da predição é salvo em SQLite.
 
-A metodologia parte de uma premissa central: em vez de classificar diretamente se o paciente terá ou não sepse, o modelo é responsável por **prever a evolução de valores fisiológicos** (como saturação de oxigênio e oxigenação sanguínea) e, a partir dessas previsões, calcular um **escore de alerta precoce**.
+O acionamento do buzzer pela aplicação ainda não está implementado no código; por enquanto, os alertas sonoros são apenas registrados no console.
 
-O escore escolhido é o **NEWS 2** (*National Early Warning Score 2*), amplamente utilizado e validado na prática clínica. Assim, o fluxo do trabalho se organiza em três etapas:
+Para gerar a imagem do cartão SD, em um ambiente Linux:
 
-1. **Previsão dos sinais vitais** — o modelo de *Machine Learning* estima os valores fisiológicos futuros do paciente a partir de seus dados clínicos ao longo do tempo.
-2. **Cálculo do NEWS 2** — os valores previstos são convertidos no escore NEWS 2, que atribui uma pontuação de risco com base em faixas de normalidade de cada parâmetro.
-3. **Avaliação do quadro clínico** — o escore resultante indica o nível de deterioração e o risco de piora do paciente.
+```sh
+git clone --recurse-submodules -b feat/arquitetura-camadas-predicao https://github.com/Magno-Al/pmg-ec-2026-tcc-news2-embedded-system.git
+cd pmg-ec-2026-tcc-news2-embedded-system/buildroot
+make
+make flash SD=/dev/sdX       # apaga o cartão: confira o dispositivo antes
+```
 
-A opção por esse caminho, em vez de uma predição direta do desfecho, se justifica pela **interpretabilidade clínica**: o NEWS 2 é uma ferramenta reconhecida pela equipe de saúde, o que aproxima o resultado do modelo da realidade assistencial e facilita sua eventual adoção.
+### Resultados no dispositivo
 
-### Base de dados
+| Recurso | Phylax | Raspberry Pi OS Lite |
+|---|---|---|
+| Armazenamento ocupado | 513 MB | 2.016 MB |
+| RAM com a aplicação | 134 MB (14%) | 162 MB (17%) |
+| CPU com a aplicação | 20% | 23% |
 
-Os dados utilizados são provenientes do **PhysioNet/Computing in Cardiology Challenge 2019**, um conjunto público voltado à predição precoce de sepse. A base reúne registros de pacientes de UTI de dois hospitais — o **Beth Israel Deaconess Medical Center** e o **Emory University Hospital** —, contendo sinais vitais, exames laboratoriais e informações demográficas organizados hora a hora.
+Em uma comparação de 10 minutos com o monitor multiparamétrico Dixtal DX 2020, as médias de FC, SpO₂, FR e temperatura diferiram menos de 1,3%.
 
-A rotulagem dos pacientes segue os critérios **Sepsis-3**, o consenso clínico atual que define a sepse a partir da disfunção orgânica associada a uma infecção. Esse rótulo indica o momento estimado de início da sepse, permitindo treinar o modelo para antecipá-lo.
+## Limitações
 
-### Considerações metodológicas
+- O nível de consciência não entra no escore do dispositivo nem no alvo do modelo.
+- A PA sistólica e o uso de oxigênio suplementar dependem de registro manual.
+- O modelo foi treinado com dados de UTI, enquanto o dispositivo é voltado a enfermarias.
+- O dispositivo ainda não foi validado com pacientes em ambiente hospitalar.
 
-Alguns pontos importantes orientam e delimitam o trabalho:
+## Autores
 
-- **Adequação da base ao score.** A maioria dos parâmetros exigidos pelo NEWS 2 está disponível na base de dados, o que a torna adequada ao objetivo. No entanto, o **nível de consciência** — um dos componentes do escore — não é registrado, o que representa uma limitação a ser tratada explicitamente.
+- Alberto Magno Machado
+- Gabriel Luís Pinto Cecconello
+- Paula Cristina Talim Gonçalves
+- Pedro Henrique de Rezende Santos Caillaux
+- Rafael Vicente de Souza e Paula
 
-- **Natureza dos dados.** Por serem registros clínicos reais, os dados apresentam grande quantidade de valores ausentes, especialmente nos exames laboratoriais. O tratamento dessas lacunas é parte essencial da metodologia.
-
-- **Diferença entre sepse e deterioração geral.** A base é rotulada especificamente para sepse, enquanto o NEWS 2 avalia a deterioração clínica de forma mais ampla. O trabalho considera a sepse como um caso particular de deterioração, o que fundamenta a integração entre ambos.
-
-- **Capacidade de generalização.** Modelos treinados em determinados hospitais tendem a apresentar desempenho inferior quando aplicados a instituições diferentes. Esse aspecto é levado em conta na avaliação, buscando resultados que reflitam de forma honesta a aplicabilidade do modelo.
-
-
+Orientador: Felipe Augusto Lara Soares
