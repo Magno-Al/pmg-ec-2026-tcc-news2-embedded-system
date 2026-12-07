@@ -1,0 +1,34 @@
+config BR2_PACKAGE_MONITOR_NEWS2
+	bool "monitor-news2"
+	depends on BR2_PACKAGE_QT6
+	select BR2_PACKAGE_QT6BASE_GUI
+	select BR2_PACKAGE_QT6BASE_SQL
+	select BR2_PACKAGE_QT6BASE_SQLITE
+	select BR2_PACKAGE_PYTHON3
+	select BR2_PACKAGE_QT6BASE_TEST
+	select BR2_PACKAGE_QT6DECLARATIVE
+	select BR2_PACKAGE_QT6DECLARATIVE_QUICK
+	help
+	  Interface de beira de leito do monitor NEWS2 (Qt 6 + QML).
+	  Instalada em /root/monitor-news2 e iniciada no boot em tela
+	  cheia (/etc/init.d/S99monitor-news2). Le o
+	  MAX30102 pela /dev/i2c-1 (i2c-dev, polling da FIFO a cada 40 ms):
+	  FC pelo ppg-pipeline a 100 Hz; contato, curvas, SpO2 e FR pelo
+	  PpgProcessor a 25 Hz. Predicao de deterioracao pelo preditor
+	  Python do machine_learning (/usr/share/monitor-news2/prediction),
+	  que precisa do python-prediction-wheels; plantao e horas da
+	  predicao em SQLite (/root/.local/share/monitor-news2).
+
+if BR2_PACKAGE_MONITOR_NEWS2
+
+config BR2_PACKAGE_MONITOR_NEWS2_SRCDIR
+	string "diretorio do codigo-fonte"
+	default "$(BR2_EXTERNAL_NEWS2_PATH)/../../software"
+	help
+	  Diretorio software/ deste repositorio (SITE_METHOD=local): o app
+	  fica em monitor-news2/ e usa a biblioteca de ppg-pipeline/.
+
+endif
+
+comment "monitor-news2 needs Qt6"
+	depends on !BR2_PACKAGE_QT6

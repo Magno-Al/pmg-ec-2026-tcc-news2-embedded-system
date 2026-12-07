@@ -1,0 +1,4 @@
+# sha256 publicados no PyPI
+sha256  624a83aeb1e7ba081719795db179f4ce6fff12e79de05cd9baf15ee48fd22f0e  xgboost-3.3.0-py3-none-manylinux_2_28_aarch64.whl
+sha256  a0750f2156d53446caca85663d0b65d67214e1664b9050454a731ea1418d176a  numpy-2.5.5-cp312-cp312-manylinux_2_27_aarch64.manylinux_2_28_aarch64.whl
+sha256  3c085faa2cfa879c5141df483f836f4d691045a078224a670fa570fa01612d89  scipy-1.18.1-cp312-cp312-manylinux_2_27_aarch64.manylinux_2_28_aarch64.whl
